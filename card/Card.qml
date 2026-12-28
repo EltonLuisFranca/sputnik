@@ -151,15 +151,25 @@ Rectangle {
     border { width: 1; color: Qt.rgba(1, 1, 1, 0.14) }
     clip: true
 
-    // Relógio único das animações contínuas. Lento de propósito: a superfície tem o tamanho da tela.
+    // Relógio único das animações contínuas, a 30 quadros por segundo de propósito: a superfície
+    // tem o tamanho da tela, e na taxa do monitor o card parado gastaria à toa.
     property real tempo: 0
-    readonly property bool girando: modelo.tarefas.count > 0 && ["trabalhando", "painel"].indexOf(vista) >= 0
     Timer {
-        readonly property bool rapido: card.vista === "pensando" || card.girando
-        interval: rapido ? 33 : 100
+        interval: 33
         repeat: true
-        running: card.visible && !card.reduzir && (rapido || card.vista === "repouso")
-        onTriggered: card.tempo += interval / 1000
+        running: card.visible && !card.reduzir
+        onTriggered: card.tempo += 0.033
+    }
+
+    ShaderEffect {
+        anchors.fill: parent
+        property real tempo: card.tempo
+        property real raio: card.radius
+        property size tamanho: Qt.size(width, height)
+        // mais presente quando ele ouve ou pensa, mais discreto atrás de texto
+        property real forca: ["ouvindo", "pensando"].indexOf(card.vista) >= 0 ? 0.36 : card.compacta ? 0.24 : 0.12
+        Behavior on forca { NumberAnimation { duration: 400 } }
+        fragmentShader: "grade.frag.qsb"
     }
 
     // ── arrastar e clicar ──

@@ -73,3 +73,5 @@ Testado em 28/12/2026 num Hyprland aninhado, com ponteiro virtual, sobre uma jan
 
 - A superfície do tamanho do monitor ficou, porque não pesa em repouso. Falta medir o efeito em jogos.
 - **Teclado:** o card só o recebe depois de um clique nele ou do atalho. Pedir foco "sob demanda" assim que o painel abria roubava o teclado quando ele surgia embaixo do mouse. Usa-se a captura de foco do Hyprland (`HyprlandFocusGrab`). Efeito colateral: com o campo em uso, o primeiro clique fora só devolve o teclado.
+
+**Fundo em grade** (pedido do usuário em 28/12/2026): quadradinhos quase pretos com ondas roxas e azuis, em `card/grade.frag`. Anima a 30 quadros por segundo o tempo todo, e o consumo parado subiu de 0,6% para cerca de 3% de um núcleo. A GPU continua perto de zero. Com movimento reduzido, a grade fica parada.
