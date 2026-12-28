@@ -9,10 +9,12 @@ from difflib import SequenceMatcher
 
 # Como os modelos costumam escrever os nomes quando erram.
 _COMO_SAI = {
-    "sputnik": ("escutinique", "escutenique", "esputinique", "sputinique", "spooknick", "espotenic"),
+    "sputnik": ("escutinique", "escutenique", "esputinique", "sputinique", "spooknick", "espotenic",
+                "esputinic", "isputinique", "sputinic", "esputnik", "putinique", "esputinico"),
     "jarvis": ("jarbas", "djarvis", "jarves"),
 }
 _CHAMADOS = {"ei", "hey", "hei", "oi", "ok", "ola", "rei", "e", "ai", "o"}
+CHAMOU = 0.75        # semelhança a partir da qual foi o nome
 _PALAVRA = re.compile(r"[\w'-]+")
 
 # Frases que o Whisper aprendeu de legendas e inventa quando não há fala.
@@ -37,13 +39,12 @@ def _parecido(palavra: str, nomes: tuple[str, ...]) -> float:
     return max((SequenceMatcher(None, palavra, f).ratio() for f in formas), default=0.0)
 
 
-def chamou(texto: str, nomes: tuple[str, ...]) -> bool:
-    """O nome aparece logo no começo da fala? "Alô, Sputnik" às vezes sai "A Lowe Sputnik"."""
-    palavras = [p.group() for p in _PALAVRA.finditer(texto)][:5]
-    return any(
-        _parecido(re.sub(r"\W", "", junto), nomes) >= 0.8
-        for i, p in enumerate(palavras[:4]) for junto in (p, "".join(palavras[i:i + 2]))
-    )
+def mais_parecida(texto: str, nomes: tuple[str, ...]) -> tuple[float, str]:
+    """A palavra mais parecida com o nome no começo da fala. "Alô, Sputnik" às vezes sai "A Lowe
+    Sputnik", e o nome às vezes sai partido em dois."""
+    palavras = [p.group() for p in _PALAVRA.finditer(texto)][:6]
+    juntas = [re.sub(r"\W", "", j) for i, p in enumerate(palavras[:5]) for j in (p, "".join(palavras[i:i + 2]))]
+    return max(((_parecido(j, nomes), j) for j in juntas), default=(0.0, ""))
 
 
 def tirar_nome(texto: str, nomes: tuple[str, ...], ativou: bool) -> str:

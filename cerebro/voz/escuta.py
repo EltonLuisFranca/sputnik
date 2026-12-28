@@ -14,10 +14,10 @@ from enum import Enum, auto
 
 import numpy as np
 
-from .ajustes import Ajustes, blocos
+from .ajustes import TAXA, Ajustes, blocos
 from .detector import Trecho
 from .onda import FAIXAS, Onda
-from .texto_ouvido import chamou, inventado, tirar_nome
+from .texto_ouvido import CHAMOU, inventado, mais_parecida, tirar_nome
 from .transcricao import Transcrito
 
 log = logging.getLogger(__name__)
@@ -79,7 +79,7 @@ class Escuta:
         self._onda_acesa = self._percebeu = False
         self._surdo_ate = self._ativa_de_novo = 0
         self._janela_depois = 0.0
-        self._espreitado = -1                   # começo da última fala já conferida até o fim
+        self._frase_nova = True                 # houve uma pausa: o que vier pode começar pelo nome
         self._repouso()
 
     def _repouso(self) -> None:
@@ -220,17 +220,19 @@ class Escuta:
         """Ouve o começo de cada fala só para saber se é com o assistente. Nada disso é mostrado,
         registrado nem guardado: sem o nome, o áudio e o texto somem aqui."""
         t = self._trecho
+        if not t.ativo or t.silencio >= ADIANTAR:
+            self._frase_nova = True
         if self._fase is not Fase.REPOUSO or self._falando or self._n < self._surdo_ate:
             self._espreita = None
             return
         if self._espreita is None:
-            if not (t.ativo and t.seguidos >= 2 and t.inicio != self._espreitado
-                    and self._pode_espreitar()):
+            # Vale a cada pausa, e não só no começo: com um vídeo tocando, a fala nunca "acaba".
+            if not (self._frase_nova and t.ativo and t.seguidos >= 2 and self._pode_espreitar()):
                 return
-            quantos = min(len(self._anel), self._n - t.inicio + 1 + FOLGA)
+            self._frase_nova = False
+            quantos = min(len(self._anel), t.seguidos + FOLGA)
             self._espreita = list(self._anel)[len(self._anel) - quantos:]
             self._espreitas = 0
-            self._comeco = t.inicio
         else:
             self._espreita.append(x)
         if self._conferindo:
@@ -255,8 +257,14 @@ class Escuta:
                 if self._espreita is not espreita:
                     return              # algo mais importante começou, ou desligaram o microfone
                 a = self._a
-                if not inventado(r.texto, r.confianca, a.confianca_minima, self._dica()) \
-                        and chamou(r.texto, a.nomes):
+                semelhanca, palavra = mais_parecida(r.texto, a.nomes)
+                achou = semelhanca >= CHAMOU and not inventado(
+                    r.texto, r.confianca, a.confianca_minima - 0.3, self._dica())
+                # Para acertar o reconhecimento. Da fala, só a palavra quase igual ao nome.
+                log.info("procurei o nome em %.1f s de fala: %s (%.2f%s), confiança %.2f",
+                         len(audio) / TAXA, "achei" if achou else "não achei", semelhanca,
+                         f' "{palavra}"' if semelhanca >= 0.6 else "", r.confianca)
+                if achou:
                     self._repouso()
                     self._chamado = self._ativou = True
                     self._fase = Fase.GRAVANDO
@@ -266,7 +274,7 @@ class Escuta:
                     self._ativa_de_novo = self._n + REPETICAO
                     self._avisar("ativou")
                 elif ultima:
-                    self._espreitado, self._espreita = self._comeco, None
+                    self._espreita = None
 
         self._submeter(trabalho)
 

@@ -326,3 +326,15 @@ def test_na_conversa_avisa_que_nao_entendeu():
     m.escuta.janela(8)          # e o silêncio encerra calado
     m.passar(9)
     assert m.ouvinte.de("desistiu")[1:] == [(), ()]
+
+
+def test_nome_depois_de_uma_pausa_no_meio_da_fala():
+    m = Mesa()
+    m.escuta._pode_espreitar = lambda: True
+    m.textos = ["Então eu", "Então eu fui", "Sputnik, abre", "Sputnik, abre o navegador."]
+    m.passar(1)
+    m.passar(6, 0.9)
+    m.passar(0.4)       # pausa curta: para o detector, a fala ainda é a mesma
+    m.passar(2, 0.9)
+    m.passar(1)
+    assert m.ouvinte.de("frase") == [("Abre o navegador.",)]

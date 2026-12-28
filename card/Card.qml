@@ -22,6 +22,7 @@ Rectangle {
 
     readonly property color perigo: "#ff453a"
     readonly property color corRelogio: "#63e6be"
+    readonly property color corOuvindo: "#3ddc84"     // verde: ele sabe que é com ele
     readonly property color apagado: Qt.rgba(1, 1, 1, 0.55)
     readonly property string fonte: "Inter"
 
@@ -417,13 +418,14 @@ Rectangle {
         Onda {
             anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 10 }
             height: 36
-            cor: card.destaque
+            cor: card.corOuvindo
             alvo: card.modelo.bandas
             ativa: card.vista === "ouvindo" && card.modelo.voz
             opacity: card.transcrevendo ? 0 : 1
             Behavior on opacity { NumberAnimation { duration: 150 } }
         }
         Carregando {
+            cor: card.corOuvindo
             anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 16 }
             opacity: card.transcrevendo ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 150 } }
