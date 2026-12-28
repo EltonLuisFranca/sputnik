@@ -325,7 +325,7 @@ def test_na_conversa_avisa_que_nao_entendeu():
     m.passar(1)
     m.escuta.janela(8)          # e o silêncio encerra calado
     m.passar(9)
-    assert m.ouvinte.de("desistiu")[1:] == [(), ()]
+    assert m.ouvinte.de("desistiu")[1:] == [()]
 
 
 def test_nome_depois_de_uma_pausa_no_meio_da_fala():
@@ -338,3 +338,36 @@ def test_nome_depois_de_uma_pausa_no_meio_da_fala():
     m.passar(2, 0.9)
     m.passar(1)
     assert m.ouvinte.de("frase") == [("Abre o navegador.",)]
+
+
+def test_ruido_nao_encerra_a_conversa():
+    m = Mesa()
+    m.confianca = -3
+    m.passar(1)
+    m.escuta.janela(8)
+    m.passar(0.2, 0.9)
+    m.passar(1)
+    assert m.ouvinte.nomes() == ["ativou", "continua"]
+    m.confianca = -0.2
+    m.textos = ["Abre o navegador."]
+    m.passar(1, 0.9)
+    m.passar(1)
+    assert m.ouvinte.de("frase") == [("Abre o navegador.",)]
+
+
+def test_ordem_clara_sem_o_nome_so_logo_depois_de_um_pedido():
+    m = Mesa(ordens_sem_nome_s=30)
+    m.escuta._pode_espreitar = lambda: True
+    m.textos = ["Abre a janela"] * 2
+    m.passar(1)
+    m.passar(1, 0.9)
+    m.passar(1)
+    assert m.ouvinte.nomes() == []
+    m.escuta.ouvir(8)
+    m.textos = ["Que horas são?", "Abre o navegador", "Abre o navegador.", "Eu abri a porta", "Abre a porta"]
+    for espera in (1, 1, 1, 40):
+        m.passar(1, 0.9)
+        m.passar(espera)
+    m.passar(1, 0.9)
+    m.passar(1)
+    assert m.ouvinte.de("frase") == [("Que horas são?",), ("Abre o navegador.",)]

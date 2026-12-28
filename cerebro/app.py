@@ -32,7 +32,7 @@ VERSAO_PROTOCOLO = 1
 ERRO_NA_TELA = 12           # segundos
 NAO_ENTENDI_NA_TELA = 4
 REPETIR_ATE = 2             # quantas vezes seguidas pede para repetir e continua ouvindo
-OUVIR_CLICADO = 8           # segundos para começar a falar depois do clique
+OUVIR_CLICADO = 10          # segundos para começar a falar depois do clique
 OUVINDO_MAXIMO = 40         # rede de segurança, caso a voz não avise que terminou
 FALA_MAXIMA = 60
 PAUSA_ANTES_DE_AVISAR = 4
@@ -456,6 +456,11 @@ class Cerebro:
                     return              # o mudo, se for o caso, volta depois da nova tentativa
         self._nao_entendidos = 0
         self._voltar_ao_mudo()
+
+    def continua(self, segundos: float) -> None:
+        self._parou_de_ouvir()
+        self.estados.mudar(janela=True)
+        self._daqui_a("janela", segundos, self._fechar_janela)
 
     def _parou_de_ouvir(self) -> None:
         self._parar_relogio("ouvindo")

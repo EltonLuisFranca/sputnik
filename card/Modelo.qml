@@ -7,6 +7,7 @@ Scope {
 
     property string estado: "repouso"
     property bool mudo: false
+    property bool janela: false         // dá para falar sem chamar
     property var bandas: []
     property bool voz: false
     property string parcial: ""
@@ -80,6 +81,7 @@ Scope {
                 parcial = "";
             estado = msg.estado;
             mudo = !!msg.mudo;
+            janela = !!msg.janela;
             break;
         case "onda":
             bandas = msg.b || [];

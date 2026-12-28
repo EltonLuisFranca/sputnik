@@ -92,6 +92,7 @@ class OuvinteVoz(Protocol):
     def frase(self, texto: str) -> None: ...             # fala completa, sem a palavra de ativação
     # Ativou e ninguém falou, ou nada confiável. Com motivo quando a pessoa chamou de propósito.
     def desistiu(self, motivo: str = "") -> None: ...
+    def continua(self, segundos: float) -> None: ...     # era só um ruído: a janela de conversa segue
     def falando(self, ligado: bool) -> None: ...         # o assistente começou ou parou de falar
     def interrompido(self) -> None: ...                  # a pessoa falou por cima
     def microfone(self, disponivel: bool, motivo: str) -> None: ...

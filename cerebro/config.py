@@ -30,7 +30,7 @@ PADRAO: dict[str, dict[str, Any]] = {
     },
     "voz": {                          # o resto desta seção é do módulo de voz
         "ativa": True,
-        "janela_s": 8,                # continuação sem palavra de ativação; 0 desliga
+        "janela_s": 15,               # continuação sem palavra de ativação; 0 desliga
     },
     "conversa": {
         "passos": 8,

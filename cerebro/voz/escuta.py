@@ -14,10 +14,10 @@ from enum import Enum, auto
 
 import numpy as np
 
-from .ajustes import TAXA, Ajustes, blocos
+from .ajustes import BLOCO, TAXA, Ajustes, blocos
 from .detector import Trecho
 from .onda import FAIXAS, Onda
-from .texto_ouvido import CHAMOU, inventado, mais_parecida, tirar_nome
+from .texto_ouvido import CHAMOU, e_ordem, inventado, mais_parecida, tirar_nome
 from .transcricao import Transcrito
 
 log = logging.getLogger(__name__)
@@ -79,6 +79,7 @@ class Escuta:
         self._onda_acesa = self._percebeu = False
         self._surdo_ate = self._ativa_de_novo = 0
         self._janela_depois = 0.0
+        self._recente_ate = 0                   # até quando uma ordem clara dispensa o nome
         self._frase_nova = True                 # houve uma pausa: o que vier pode começar pelo nome
         self._repouso()
 
@@ -134,6 +135,7 @@ class Escuta:
                 if segundos > 0:
                     self._conversa = True
                     self._aguardar(blocos(segundos))
+                    self._conversa_ate = self._prazo
 
     def ouvir(self, segundos: float) -> None:
         """Pedido por um clique: a próxima fala é com o assistente, sem precisar chamar."""
@@ -260,13 +262,14 @@ class Escuta:
                 semelhanca, palavra = mais_parecida(r.texto, a.nomes)
                 achou = semelhanca >= CHAMOU and not inventado(
                     r.texto, r.confianca, a.confianca_minima - 0.3, self._dica())
+                ordem = not achou and self._n < self._recente_ate and r.confianca > -0.6 and e_ordem(r.texto)
                 # Para acertar o reconhecimento. Da fala, só a palavra quase igual ao nome.
                 log.info("procurei o nome em %.1f s de fala: %s (%.2f%s), confiança %.2f",
-                         len(audio) / TAXA, "achei" if achou else "não achei", semelhanca,
+                         len(audio) / TAXA, "achei" if achou else "é uma ordem" if ordem else "não achei", semelhanca,
                          f' "{palavra}"' if semelhanca >= 0.6 else "", r.confianca)
-                if achou:
+                if achou or ordem:
                     self._repouso()
-                    self._chamado = self._ativou = True
+                    self._chamado = self._ativou = achou
                     self._fase = Fase.GRAVANDO
                     self._gravacao = espreita
                     self._com_voz = SO_O_NOME   # se foi só o nome, o texto inteiro vai dizer
@@ -344,8 +347,20 @@ class Escuta:
 
     def _desistir(self, motivo: str = NAO_OUVIU) -> None:
         motivo = (motivo,) if self._chamado else ()
+        if self._conversa and not motivo and self._n < self._conversa_ate:
+            # Foi só um ruído: não pode custar o resto do tempo que a pessoa tinha para continuar.
+            ate = self._conversa_ate
+            self._repouso()
+            self._conversa = True
+            self._aguardar(ate - self._n)
+            self._avisar("continua", self._a_segundos(ate - self._n))
+            return
         self._repouso()
         self._avisar("desistiu", *motivo)
+
+    @staticmethod
+    def _a_segundos(n: int) -> float:
+        return n * BLOCO / TAXA
 
     # Transcrição
 
@@ -383,6 +398,7 @@ class Escuta:
         texto = tirar_nome(r.texto, self._a.nomes, self._ativou)
         if texto:
             self._repouso()
+            self._recente_ate = self._n + blocos(max(0.1, self._a.ordens_sem_nome_s))
             self._avisar("frase", texto)
         else:
             # Disse só o nome. O que veio enquanto transcrevia ainda conta.

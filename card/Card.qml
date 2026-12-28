@@ -322,6 +322,7 @@ Rectangle {
             alvo: card.ponteiro
             centro: Qt.point(card.x + card.width / 2, card.y + card.height / 2)
             acordado: card.modelo.ligado
+            cor: card.modelo.janela ? card.corOuvindo : "white"
             reduzir: card.reduzir
         }
     }
@@ -783,8 +784,8 @@ Rectangle {
             Text {
                 anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
                 visible: campo.text === ""
-                text: card.modelo.ligado ? "Pergunte ou peça algo" : "O Sputnik está desligado"
-                color: card.apagado
+                text: !card.modelo.ligado ? "O Sputnik está desligado" : card.modelo.janela ? "Pode falar, estou ouvindo" : "Pergunte ou peça algo"
+                color: card.modelo.janela ? card.corOuvindo : card.apagado
                 font { family: card.fonte; pixelSize: 14 }
             }
             // Vazio: falar. Com texto: enviar.

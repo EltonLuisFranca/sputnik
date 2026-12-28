@@ -176,9 +176,9 @@ async def test_voz_fala_so_quando_o_pedido_veio_por_voz(montar):
     await ate(lambda: len(voz.ditas) == 4)
     assert voz.ditas[0] == "Uma resposta." and not any("http" in d or "*" in d for d in voz.ditas)
     await ate(lambda: not c.maestro.atendimentos)
-    assert ("janela", 8) not in voz.eventos     # ainda falando
+    assert ("janela", 15) not in voz.eventos     # ainda falando
     c.falando(False)
-    await ate(lambda: ("janela", 8) in voz.eventos)
+    await ate(lambda: ("janela", 15) in voz.eventos)
     assert c.estados.janela
     card.mandar(t="pedido", texto="oi")
     await ate(lambda: "Só texto." in card.texto())

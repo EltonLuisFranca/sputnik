@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -17,14 +18,26 @@ from cerebro.contratos import (
 from .caminhos import resolver
 from .comum import cortar, objeto, opcao, texto, visivel
 from .internet import mesma_url
-from .janelas import Janela, abertas, do_programa, focar
+from .janelas import Janela, Tela, abertas, achar_tela, do_programa, focar, mover
 from .processos import rodar
-from .programas import _NAVEGADOR, Programa, procurar_programa, programa_do_apelido, simples
+from .programas import _NAVEGADOR, Programa, junto, procurar_programa, programa_do_apelido, simples
 from .rede import conferir_url
 
 # Abrir um destes executaria código. Arquivo baixado nunca é executado.
 _EXECUTAVEIS = {".desktop", ".appimage", ".exe", ".msi", ".bat", ".cmd", ".com", ".scr", ".lnk", ".jar",
                 ".jnlp", ".run", ".url", ".flatpakref", ".flatpakrepo", ".reg", ".vbs", ".ps1", ".hta"}
+_SITES = {      # ditos pelo nome
+    "youtube": "https://www.youtube.com/", "google": "https://www.google.com/", "gmail": "https://mail.google.com/",
+    "whatsapp": "https://web.whatsapp.com/", "whatsappweb": "https://web.whatsapp.com/",
+    "instagram": "https://www.instagram.com/", "facebook": "https://www.facebook.com/",
+    "twitter": "https://x.com/", "linkedin": "https://www.linkedin.com/", "tiktok": "https://www.tiktok.com/",
+    "netflix": "https://www.netflix.com/", "twitch": "https://www.twitch.tv/", "github": "https://github.com/",
+    "claude": "https://claude.ai/", "chatgpt": "https://chatgpt.com/", "spotify": "https://open.spotify.com/",
+    "googlemaps": "https://www.google.com/maps", "maps": "https://www.google.com/maps",
+    "googledrive": "https://drive.google.com/", "drive": "https://drive.google.com/",
+    "googleagenda": "https://calendar.google.com/", "googlefotos": "https://photos.google.com/",
+    "mercadolivre": "https://www.mercadolivre.com.br/", "amazon": "https://www.amazon.com.br/",
+}
 _TERMINAIS = ("ghostty", "kitty", "foot", "alacritty", "wezterm", "konsole", "gnome-terminal", "xterm")
 _SESSAO = ("WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE",
            "HYPRLAND_INSTANCE_SIGNATURE", "XDG_DATA_DIRS", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "PATH")
@@ -43,33 +56,55 @@ async def _lancar(comando: list[str], nome: str) -> None:
         raise ErroDeFerramenta(f"Não deu para abrir {nome}.")
 
 
-async def _apareceu(antes: list[Janela], espera_s: float = 5) -> bool:
+async def _janela_nova(antes: list[Janela], espera_s: float) -> Janela | None:
     """Só vale dizer que abriu depois de ver uma janela nova."""
     conhecidas = {j.endereco for j in antes}
     for _ in range(int(espera_s / 0.2)):
-        if any(j.endereco not in conhecidas for j in await abertas() or ()):
-            return True
+        if nova := next((j for j in await abertas() or () if j.endereco not in conhecidas), None):
+            return nova
         await asyncio.sleep(0.2)
-    return False
+    return None
 
 
-async def _abrir_programa(programa: Programa) -> Resultado:
+@dataclass(frozen=True)
+class Plano:
+    """O que vai ser executado para abrir alguma coisa."""
+
+    nome: str
+    comando: list[str]
+    programa: Programa | None = None        # de quem é a janela em que vai aparecer
+    dentro: bool = False                    # abre algo num programa, que pode já estar aberto
+
+
+def _do_programa(programa: Programa) -> Plano:
     comando = list(programa.comando)
     if programa.terminal:
         terminal = next((t for t in (os.environ.get("TERMINAL", ""), *_TERMINAIS) if t and shutil.which(t)), None)
         if not terminal:
             raise ErroDeFerramenta(f"{programa.nome} precisa de um terminal, e não achei nenhum.")
         comando = [terminal, *([] if Path(terminal).name in ("kitty", "foot") else ["-e"]), *comando]
+    return Plano(programa.nome, comando, programa)
+
+
+async def _executar_plano(plano: Plano, tela: Tela | None) -> Resultado:
     antes = await abertas()
-    await _lancar(comando, programa.nome)
+    await _lancar(plano.comando, plano.nome)
     if antes is None:
-        return Resultado(f"Mandei abrir {programa.nome}.")
-    if await _apareceu(antes):
-        return Resultado(f"{programa.nome} aberto.")
-    if antes and (existentes := do_programa(antes, programa)):
-        await focar(existentes[0])
-        return Resultado(f"{programa.nome} já estava aberto. Trouxe para a frente.")
-    return Resultado(f"Mandei abrir {programa.nome}, mas a janela ainda não apareceu.")
+        return Resultado(f"Mandei abrir {plano.nome}.")
+    existentes = do_programa(antes, plano.programa) if plano.programa else []
+    # Endereço num navegador já aberto vira uma aba: não há janela nova para esperar.
+    nova = await _janela_nova(antes, 1.6 if plano.dentro and existentes else 6)
+    janela = nova or next(iter(existentes), None)
+    if not janela:
+        return Resultado(f"Mandei abrir {plano.nome}, mas a janela ainda não apareceu.")
+    if tela:
+        await mover(janela, tela)
+    await focar(janela)
+    onde = f" em {plano.programa.nome}" if plano.dentro and plano.programa else ""
+    onde += " na tela pedida" if tela else ""
+    if nova or plano.dentro:
+        return Resultado(f"Aberto: {plano.nome}{onde}.")
+    return Resultado(f"{plano.nome} já estava aberto. Trouxe para a frente{onde}.")
 
 
 def _executavel(caminho: Path) -> bool:
@@ -84,47 +119,66 @@ def _executavel(caminho: Path) -> bool:
         return True
 
 
-async def _abrir_url(url: str, ctx: Contexto) -> Resultado:
+async def _de_endereco(url: str, com: Programa | None, ctx: Contexto) -> Plano:
     url = conferir_url(url)
-    if ctx.externo and not mesma_url(url, ctx.urls_do_usuario):
+    if ctx.externo and url not in _SITES.values() and not mesma_url(url, ctx.urls_do_usuario):
         aceito = await ctx.confirmar(PedidoConfirmacao(
             Risco.MUDA, "Abrir no navegador um endereço que você não escreveu", visivel(url)))
         if not aceito:
             raise ErroDeFerramenta("A pessoa não autorizou abrir esse endereço.")
-    await _lancar(["xdg-open", url], "endereço")
-    return Resultado(f"Mandei abrir {url} no navegador.")
+    site = re.sub(r"^https?://(www\.)?", "", url).split("/")[0]
+    if com:
+        return Plano(site, [*com.comando, url], com, dentro=True)
+    return Plano(site, ["xdg-open", url], await programa_do_apelido("navegador"), dentro=True)
 
 
-async def _abrir(args: dict[str, Any], ctx: Contexto) -> Resultado:
-    alvo = texto(args, "alvo", 2048).strip()
+async def _planejar(alvo: str, com: Programa | None, ctx: Contexto) -> Plano:
     apelido = simples(alvo)
     if re.match(r"https?://", alvo, re.I):
-        return await _abrir_url(alvo, ctx)
+        return await _de_endereco(alvo, com, ctx)
     if re.match(r"[a-z][a-z0-9+.-]*:", alvo, re.I):
         raise ErroDeFerramenta("Só abro endereços http e https.")
     if programa := await programa_do_apelido(apelido):
-        return await _abrir_programa(programa)
+        return _do_programa(com or programa if apelido in _NAVEGADOR else programa)
     if apelido in _NAVEGADOR:
         raise ErroDeFerramenta("Não há navegador padrão definido.")
     if apelido == "terminal":
         for nome in (Path(os.environ.get("TERMINAL", "")).name, *_TERMINAIS):
             if nome and (programa := procurar_programa(nome)[0]):
-                return await _abrir_programa(programa)
+                return _do_programa(programa)
     if not alvo.startswith(("/", "~")):
         programa, parecidos = procurar_programa(alvo)
+        site = _SITES.get(junto(re.sub(r"^(?:o |a )?(?:site )?(?:do |da |de )?", "", apelido)))
+        instalado = programa and junto(apelido) in {junto(n) for n in programa.nomes}
+        if site and (com or not instalado):
+            return await _de_endereco(site, com, ctx)
         if programa:
-            return await _abrir_programa(programa)
+            return _do_programa(programa)
         if parecidos:
             raise ErroDeFerramenta(f"Há mais de um: {', '.join(parecidos)}. Use o nome completo.")
     caminho = resolver(alvo)
     if os.path.exists(caminho):
         if os.path.isfile(caminho) and _executavel(caminho):
             raise ErroDeFerramenta("Esse arquivo é um programa. Não executo arquivos por aqui.")
-        await _lancar(["xdg-open", str(caminho)], caminho.name)
-        return Resultado(f"Mandei abrir {caminho}.")
+        if com and not com.terminal:
+            return Plano(caminho.name, [*com.comando, str(caminho)], com, dentro=True)
+        return Plano(caminho.name, ["xdg-open", str(caminho)])
     if re.fullmatch(r"(?:[\w-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?", alvo, re.I):
-        return await _abrir_url(f"https://{alvo}", ctx)
-    raise ErroDeFerramenta(f"Não achei programa, arquivo ou endereço chamado \"{alvo[:80]}\".")
+        return await _de_endereco(f"https://{alvo}", com, ctx)
+    raise ErroDeFerramenta(f"Não achei programa, arquivo ou site chamado \"{alvo[:80]}\". Se for um site, "
+                           "chame de novo com o endereço completo.")
+
+
+async def _abrir(args: dict[str, Any], ctx: Contexto, apelidos: dict[str, Any]) -> Resultado:
+    alvo = texto(args, "alvo", 2048).strip()
+    com, tela = None, None
+    if pedido := texto(args, "com", 200, padrao="").strip():
+        com = await programa_do_apelido(simples(pedido)) or procurar_programa(pedido)[0]
+        if not com:
+            raise ErroDeFerramenta(f"Não achei o programa \"{pedido[:80]}\".")
+    if pedido := texto(args, "tela", 100, padrao="").strip():
+        tela = await achar_tela(pedido, apelidos)
+    return await _executar_plano(await _planejar(alvo, com, ctx), tela)
 
 
 async def _transferencia(args: dict[str, Any], ctx: Contexto) -> Resultado:
@@ -142,14 +196,23 @@ async def _transferencia(args: dict[str, Any], ctx: Contexto) -> Resultado:
 
 
 def criar(config: dict[str, Any]) -> list[Ferramenta]:
+    apelidos = config.get("telas") or {}
+
+    async def abrir(args: dict[str, Any], ctx: Contexto) -> Resultado:
+        return await _abrir(args, ctx, apelidos)
     return [
         Ferramenta(
             nome="abrir",
             descricao="Abre na tela um programa, arquivo, pasta ou site. Use quando a pessoa disser "
                       "\"abre...\". Não fecha nada: para fechar, use janela.",
-            parametros=objeto({"alvo": {"type": "string", "description": "O nome que a pessoa disse, como \"Google Chrome\", ou caminho, ou "
-                                                                  "endereço. \"navegador\" só se ela não disser qual"}}),
-            executar=_abrir, risco=Risco.REVERSIVEL, grupo="acoes", limite_s=90,
+            parametros=objeto({
+                "alvo": {"type": "string", "description": "Programa, pasta, arquivo ou site, como a pessoa disse. "
+                                                          "\"navegador\" só se ela não disser qual"},
+                "com": {"type": "string", "description": "Programa em que deve abrir, se ela disser. \"No Google "
+                        "Chrome, abre o YouTube\": alvo YouTube, com Google Chrome"},
+                "tela": {"type": "string", "description": "Monitor, só se ela disser. \"Abre o Chrome na tela LG\": LG"},
+            }, ["alvo"]),
+            executar=abrir, risco=Risco.REVERSIVEL, grupo="acoes", limite_s=90,
         ),
         Ferramenta(
             nome="area_de_transferencia",

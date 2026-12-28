@@ -35,6 +35,9 @@ class Ajustes:
     # Transcreve o começo de cada fala, na própria máquina, e só segue se ouvir um dos nomes. O resto
     # é descartado. Só com a transcrição na placa, que é rápida o bastante.
     chamar_pelo_texto: bool = True
+    # Por este tempo depois de um pedido, uma fala que começa por uma ordem clara ("abre...",
+    # "fecha...") vale sem o nome. 0 desliga.
+    ordens_sem_nome_s: float = 180
 
     # Detector de voz.
     limiar_voz: float = 0.5

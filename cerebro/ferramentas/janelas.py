@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import json
 import re
 from dataclasses import dataclass
@@ -40,14 +41,59 @@ async def abertas() -> list[Janela] | None:
     return sorted((j for j in janelas if re.fullmatch(r"0x[0-9a-f]+", j.endereco)), key=lambda j: j.ordem)
 
 
-async def _mandar(ordem: str, janela: Janela) -> None:
-    saida = await rodar(["hyprctl", "dispatch", f'{ordem}({{window = "address:{janela.endereco}"}})'], limite_s=3)
+@dataclass(frozen=True)
+class Tela:
+    nome: str           # DP-1
+    descricao: str      # fabricante e modelo
+    em_pe: bool
+    em_uso: bool
+
+
+async def telas() -> list[Tela]:
+    saida = await rodar(["hyprctl", "monitors", "-j"], limite_s=3)
+    try:
+        lidas = [Tela(m["name"], m.get("description", ""), m.get("transform", 0) % 2 == 1 or m["height"] > m["width"],
+                      bool(m.get("focused"))) for m in json.loads(saida.texto)]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise ErroDeFerramenta("Não consegui ver as telas ligadas.") from None
+    return [t for t in lidas if re.fullmatch(r"[\w.-]+", t.nome)]     # vai dentro de um comando
+
+
+async def achar_tela(pedido: str, apelidos: dict[str, Any]) -> Tela:
+    """`apelidos`: como a pessoa chama cada monitor, da configuração ([ferramentas.telas])."""
+    todas = await telas()
+    alvo = " ".join(p for p in simples(pedido).split()
+                    if p not in {"a", "o", "na", "no", "da", "do", "de", "tela", "monitor", "meu", "minha"})
+    if alvo in {"", "esta", "essa", "este", "atual", "aqui"}:
+        return next((t for t in todas if t.em_uso), todas[0])
+    if alvo in {"outra", "outro"} and len(todas) == 2:
+        return next(t for t in todas if not t.em_uso)
+    if alvo in {"em pe", "vertical"} and (de_pe := [t for t in todas if t.em_pe]):
+        return de_pe[0]
+    notas = []
+    for t in todas:
+        nomes = [t.nome, t.descricao, *t.descricao.split(), *(a for a, n in apelidos.items() if n == t.nome)]
+        nomes = [junto(simples(n)) for n in nomes if len(n) > 1]
+        notas.append((max(difflib.SequenceMatcher(None, junto(alvo), n).ratio() for n in nomes), t))
+    nota, melhor = max(notas, key=lambda n: n[0], default=(0, None))
+    if nota < 0.7:
+        quais = "; ".join(next((a for a, n in apelidos.items() if n == t.nome), visivel(t.descricao)) for t in todas)
+        raise ErroDeFerramenta(f"Não sei qual é a tela \"{pedido[:60]}\". Telas ligadas: {quais}. Pergunte qual é.")
+    return melhor
+
+
+async def _mandar(ordem: str, janela: Janela, resto: str = "") -> None:
+    saida = await rodar(["hyprctl", "dispatch", f'{ordem}({{window = "address:{janela.endereco}"{resto}}})'], limite_s=3)
     if saida.codigo or saida.texto.strip() != "ok":
         raise ErroDeFerramenta("O gerenciador de janelas recusou o comando. Nada mudou.")
 
 
 async def focar(janela: Janela) -> None:
     await _mandar("hl.dsp.focus", janela)
+
+
+async def mover(janela: Janela, tela: Tela) -> None:
+    await _mandar("hl.dsp.window.move", janela, f', monitor = "{tela.nome}"')
 
 
 def do_programa(janelas: list[Janela], programa: Programa) -> list[Janela]:
@@ -96,8 +142,8 @@ def _listar(janelas: list[Janela]) -> Resultado:
     return Resultado("\n".join(linhas), externo=True)       # um título pode ter sido escrito por uma página
 
 
-async def _janela(args: dict[str, Any], ctx: Contexto) -> Resultado:
-    acao = opcao(args, "acao", ("fechar", "focar", "listar"))
+async def _janela(args: dict[str, Any], ctx: Contexto, apelidos: dict[str, Any]) -> Resultado:
+    acao = opcao(args, "acao", ("fechar", "focar", "mover", "listar"))
     alvo = texto(args, "alvo", 300, padrao="").strip()
     janelas = await abertas()
     if janelas is None:
@@ -111,6 +157,10 @@ async def _janela(args: dict[str, Any], ctx: Contexto) -> Resultado:
     if acao == "focar":
         await focar(certas[0])
         return Resultado(f"{certas[0].classe} está na frente.")
+    if acao == "mover":
+        tela = await achar_tela(texto(args, "tela", 100), apelidos)
+        await mover(certas[0], tela)
+        return Resultado(f"{nome_do_programa(certas[0].classe)} foi para a tela pedida.")
     if len(certas) > 1 or pelo_titulo:
         quantas = "esta janela" if len(certas) == 1 else f"estas {len(certas)} janelas"
         aceito = await ctx.confirmar(PedidoConfirmacao(
@@ -135,16 +185,21 @@ def _descrever(args: dict[str, Any]) -> tuple[str, str]:
 
 
 def criar(config: dict[str, Any]) -> list[Ferramenta]:
+    apelidos = config.get("telas") or {}
+
+    async def executar(args: dict[str, Any], ctx: Contexto) -> Resultado:
+        return await _janela(args, ctx, apelidos)
     return [Ferramenta(
         nome="janela",
-        descricao="Fecha, traz para a frente ou lista janelas abertas. Use quando a pessoa disser \"fecha...\", "
-                  "\"vai para...\" ou perguntar o que está aberto.",
+        descricao="Fecha, traz para a frente, muda de tela ou lista janelas já abertas. Use quando a pessoa disser "
+                  "\"fecha...\", \"vai para...\", \"passa para a tela...\" ou perguntar o que está aberto.",
         parametros=objeto({
-            "acao": {"type": "string", "enum": ["fechar", "focar", "listar"]},
+            "acao": {"type": "string", "enum": ["fechar", "focar", "mover", "listar"]},
             "alvo": {"type": "string", "description": "Nome do programa ou, para pasta, \"pasta Downloads\". "
                                                       "Vazio: a janela em uso"},
+            "tela": {"type": "string", "description": "Só para mover: como a pessoa chamou a tela"},
         }, ["acao"]),
-        executar=_janela,
+        executar=executar,
         risco=lambda args: Risco.LEITURA if args.get("acao") == "listar" else Risco.REVERSIVEL,
         descrever=_descrever, grupo="acoes", limite_s=15,
     )]

@@ -39,6 +39,19 @@ def _parecido(palavra: str, nomes: tuple[str, ...]) -> float:
     return max((SequenceMatcher(None, palavra, f).ratio() for f in formas), default=0.0)
 
 
+_ORDEM = re.compile(
+    r"^(?:(?:ta|ok|agora|entao|e|ai|pode|beleza|nao|por favor)[ ,]+)*"
+    r"(?:abr(?:e|a|ir)|fech(?:a|e|ar)|aument(?:a|e|ar)|diminu(?:i|a|ir)|abaix(?:a|e|ar)|pesquis(?:a|e|ar)"
+    r"|cronometr(?:a|e|ar)|paus(?:a|e|ar)|(?:colo(?:ca|que|car)|bota|deixa) o volume"
+    r"|(?:liga|inicia|para|encerra) (?:o|um) (?:timer|cronometro|temporizador))\b"
+)
+
+
+def e_ordem(texto: str) -> bool:
+    """Começa por um pedido claro ao computador?"""
+    return bool(_ORDEM.match(simples(texto)))
+
+
 def mais_parecida(texto: str, nomes: tuple[str, ...]) -> tuple[float, str]:
     """A palavra mais parecida com o nome no começo da fala. "Alô, Sputnik" às vezes sai "A Lowe
     Sputnik", e o nome às vezes sai partido em dois."""

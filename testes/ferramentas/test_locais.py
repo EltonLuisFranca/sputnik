@@ -271,3 +271,20 @@ async def test_fechar_janelas(bancada, programas, monkeypatch):
     tela.append(janelas.Janela("0x5", "raposa", "(2972) Filme — Raposa", 4))
     lista = (await bancada.usar("janela", {"acao": "listar"})).texto
     assert "1 programas abertos, 3 janelas" in lista and "2972" not in lista and "Filme" in lista
+
+
+async def test_abrir_site_em_programa_e_tela(bancada, programas, monkeypatch):
+    async def monitores():
+        return [janelas.Tela("DP-1", "Marca X27", False, True), janelas.Tela("DP-2", "Outra ZZ9", True, False)]
+    monkeypatch.setattr(janelas, "telas", monitores)
+    _, (_, _, comando) = await lancado(bancada, programas, "YouTube")
+    assert comando == "xdg-open https://www.youtube.com/"
+    await bancada.usar("abrir", {"alvo": "youtube", "com": "Raposa"})
+    assert "/usr/bin/raposa --nova https://www.youtube.com/" in "\n".join(programas.chamadas)
+    apelidos = {"sala": "DP-2"}
+    for dito, nome in (("tela da Sala", "DP-2"), ("marca", "DP-1"), ("a vertical", "DP-2"), ("esta tela", "DP-1")):
+        if dito == "a vertical":
+            dito = "vertical"
+        assert (await janelas.achar_tela(dito, apelidos)).nome == nome
+    with pytest.raises(ErroDeFerramenta, match="Pergunte"):
+        await janelas.achar_tela("cozinha", apelidos)
