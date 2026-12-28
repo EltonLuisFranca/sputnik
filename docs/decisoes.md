@@ -1,0 +1,54 @@
+# Decisões
+
+Registro do que foi visto na máquina, do que foi escolhido e por quê. O repositório é público: aqui não entram nomes de usuário, seriais, caminhos pessoais nem configurações completas.
+
+Situação: perguntas respondidas pelo usuário em 28/12/2026 (fase 0).
+
+## O que a máquina tem
+
+| Item | Encontrado | Consequência |
+|---|---|---|
+| Sessão | Wayland, Hyprland 0.57 | há `wlr-layer-shell`, com a camada *overlay* |
+| Configuração do Hyprland | em Lua (o formato antigo foi removido no 0.57) | atalhos e regras devem ser escritos em Lua |
+| Monitores | dois ligados, um deles girado, 160 Hz e 60 Hz, escala 1. Um terceiro entra às vezes | posição por monitor e monitor que some são casos reais, não teóricos |
+| Interface | Quickshell 0.3.2 já instalado e em uso por outros painéis | fase 1 não precisa instalar nada |
+| Placa de vídeo | AMD, 12 GB (uns 10,7 GB livres no momento da medição) | sem CUDA: o `faster-whisper` só rodaria em CPU |
+| Processador e memória | 8 núcleos, 16 GB | VAD, ativação e voz cabem em CPU |
+| Som | PipeWire 1.6, com o módulo de cancelamento de eco (WebRTC) presente. Fone em uso como saída, microfone USB separado | eco é menos crítico com fone, mas há caixas disponíveis |
+| Ollama | 0.31 instalado à mão, serviço parado e desabilitado. Há modelos de 8B já baixados | é preciso ligar e atualizar: a versão atual é a 0.40 |
+| Python | 3.14 no sistema, sem `uv` | ambiente isolado, com versão própria do Python |
+| Agente de senha | `polkit-gnome` ativo na sessão | o `pkexec` tem quem peça a senha |
+| Base de pacotes | última atualização no começo de novembro | instalar pacote sem atualizar pode falhar ou quebrar |
+| Acesso ao Docker | o usuário está no grupo `docker` | veja o aviso abaixo |
+
+**Aviso sobre o grupo `docker`:** quem está nele consegue virar root sem senha, montando o disco num contêiner. Ou seja, o modo "senha" protege contra o caminho normal, mas `executar` não pode ter acesso livre ao Docker: comandos `docker` serão tratados com o mesmo risco de root.
+
+## Escolhas
+
+| Decisão | Escolha | Motivo |
+|---|---|---|
+| Interface | Quickshell (QML) | já instalado, cobre *overlay*, área clicável recortada, socket Unix e comandos externos |
+| Ficar por cima | `wlr-layer-shell`, camada *overlay* | feita para isso. Falta provar sobre tela cheia (fase 1) |
+| Arrastar | superfície transparente do tamanho do monitor, com máscara no card | arraste sem tremor. Medir o consumo parado e o efeito em jogos. Se pesar, trocar pela superfície do tamanho do card |
+| Processo do card | próprio, separado dos painéis que já existem | se um cair, o outro continua |
+| Cérebro | Python 3.13 com `asyncio`, em ambiente do `uv` | as bibliotecas de voz foram testadas juntas no 3.13. Nada vai para o Python do sistema |
+| Transcrição | comparar `whisper.cpp` (Vulkan) com `faster-whisper` (CPU) na fase 3 | na AMD, só o primeiro usa a placa. Decidir medindo, porque ele disputa memória com o modelo |
+| Detector de voz | Silero VAD em ONNX, CPU | trecho já testado em `04` |
+| Ativação | `livekit-wakeword`: "hey jarvis" provisório, depois "Sputnik" | não trava o projeto |
+| Fala | Piper, em CPU | rápido e já testado |
+| Modelo | candidatos: `qwen3.5:9b`, `gemma4:12b-it-qat`, `gemma4:e4b-it-qat` | cabem em 12 GB com contexto e transcrição, a confirmar. Decide a bateria de `07` |
+| Root | programa pequeno por `pkexec`, com ação própria no polkit | nenhum serviço root ligado o tempo todo |
+| Início automático | serviços do usuário no systemd, ligados à sessão gráfica, com limite de reinícios | a sessão já ativa `graphical-session.target` |
+
+## Respostas do usuário
+
+| Pergunta | Resposta |
+|---|---|
+| Modo de root | **senha**: confirma no card, o sistema pede a senha e lembra por alguns minutos |
+| Pesquisa | **SearXNG local** em contêiner, acessível só pela própria máquina. As consultas saem para os buscadores com o IP do usuário |
+| Palavra de ativação | **treinar "Sputnik"** com serviço na nuvem. Conferir custo e pedir autorização antes de criar conta ou gastar |
+| Voz | **ligada, masculina**: Piper, voz `faber` |
+
+## Mudanças no sistema
+
+Nenhuma até agora.
