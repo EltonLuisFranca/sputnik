@@ -95,3 +95,10 @@ Quando não entende uma fala que era com ele, o assistente diz "Não entendi. Po
 - Depois de cada resposta falada, a pessoa tem 15 s (`janela_s` em `[voz]`) para continuar sem dizer "Sputnik". Um ruído não encerra esse tempo: a escuta avisa `continua(segundos)`. Enquanto dura, os olhos e o aviso do campo ficam verdes.
 - Por 3 minutos depois de um pedido (`ordens_sem_nome_s`), uma fala que começa por uma ordem clara ("abre", "fecha", "aumenta", "pesquisa") também vale sem o nome.
 - `abrir` aceita `com` (programa) e `tela` (monitor). `janela` também move entre telas. Os apelidos dos monitores ficam em `[ferramentas.telas]`, no `config.toml` de cada máquina.
+
+## WhatsApp
+
+- `[whatsapp] script` aponta para um programa da própria pessoa, que fala com o serviço dela. O repositório não tem endereço, chave nem contato. O que o programa precisa entender está em `cerebro/conexoes/whatsapp.py`.
+- `whatsapp_ler` lê uma conversa por vez. `whatsapp_enviar` sempre pede autorização no card, com o número e o texto exato, e nenhum ajuste dispensa isso.
+- Ferramenta com `privada=True` fica fora das tarefas de fundo, e a resposta que vem dela não entra no histórico.
+- Próximo passo previsto: trocar o programa por ações de WhatsApp no servidor MCP, que dispensam a chave do servidor.

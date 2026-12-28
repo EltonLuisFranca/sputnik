@@ -69,6 +69,7 @@ class Ferramenta:
     grupo: str = "geral"                 # o núcleo oferece ao modelo só os grupos pertinentes
     demorada: bool = False               # deve rodar como tarefa de fundo
     limite_s: float = 60
+    privada: bool = False                # traz conversa de outras pessoas: o que sai dela não vai ao histórico
     # Recurso disputado ("pacman", caminho do arquivo): mesma chave roda em fila.
     recurso: Callable[[dict[str, Any]], str | None] | None = None
 

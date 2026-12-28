@@ -15,6 +15,9 @@ Configuração, toda opcional:
     limite_s = 45
     pedidos_por_minuto = 100
 
+    [whatsapp]
+    script = "~/wa.py"     # o que ele precisa entender está em whatsapp.py
+
 O token não fica aqui: `python -m cerebro.conexoes.token guardar exemplo`.
 """
 
@@ -28,6 +31,7 @@ from cerebro.conexoes.acoes import Acoes
 from cerebro.conexoes.claude_code import ClaudeCode
 from cerebro.conexoes.cofre import NOME_VALIDO
 from cerebro.conexoes.mcp_cliente import ServidorMCP
+from cerebro.conexoes.whatsapp import criar as criar_whatsapp
 from cerebro.contratos import ErroDeFerramenta, Ferramenta
 
 log = logging.getLogger(__name__)
@@ -46,6 +50,11 @@ class Conexoes:
                 continue
             self._servidores[nome] = ServidorMCP(nome, secao)
         self._acoes = Acoes(self._servidores)
+        try:
+            self._whatsapp = criar_whatsapp(config)
+        except OSError as erro:
+            log.error("WhatsApp desligado: %s", erro)
+            self._whatsapp = None
         self._abrindo: list[asyncio.Task] = []
 
     async def iniciar(self) -> None:
@@ -70,9 +79,10 @@ class Conexoes:
 
     def ferramentas(self) -> list[Ferramenta]:
         claude = [self._claude.ferramenta()] if self._claude else []
-        return claude + self._acoes.ferramentas()
+        whatsapp = self._whatsapp.ferramentas() if self._whatsapp else []
+        return claude + self._acoes.ferramentas() + whatsapp
 
 
 def criar_conexoes(config: dict[str, Any]) -> Conexoes:
-    """`config` é a configuração inteira: daqui só se leem as seções `claude` e `mcp`."""
+    """`config` é a configuração inteira: daqui só se leem as seções `claude`, `mcp` e `whatsapp`."""
     return Conexoes(config)

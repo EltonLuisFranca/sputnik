@@ -22,6 +22,7 @@ from cerebro.nucleo.tarefas import Gerente, Tarefa, tamanho_das
 
 log = logging.getLogger("sputnik.maestro")
 
+NAO_GUARDADA = "(resposta sobre uma conversa particular, não guardada)"
 PEDIDO_MAXIMO = 8000        # caracteres
 
 INSTRUCOES = """Você é o Sputnik, assistente de voz no computador da pessoa. Responda em português do Brasil, em uma ou duas frases curtas, para serem ouvidas: sem listas, sem markdown, sem endereços.
@@ -189,12 +190,17 @@ class Maestro:
             a.resposta.terminar(a.fontes.values())
             self.atendimentos.remove(a)
             self._ultimo = time.monotonic()
-            self._anotar("sputnik", a.resposta.texto)
+            self._anotar("sputnik", NAO_GUARDADA if self._privada(a.turno) else a.resposta.texto)
             if erro:
                 self._ao_errar(*erro)
                 if a.por_voz:
                     self._saida.dizer(erro[0] + ".")
             self._ao_mudar()
+
+    def _privada(self, turno: Turno) -> bool:
+        """Leu conversa de outra pessoa agora ou antes, e a resposta pode repetir o que leu."""
+        nomes = {f.nome for f in self._ferramentas if f.privada}
+        return any(c.nome in nomes for t in [*self.conversa.turnos, turno] for m in t.msgs for c in m.chamadas)
 
     def _encerrar_com(self, a: Atendimento, texto: str) -> None:
         a.resposta.separar()

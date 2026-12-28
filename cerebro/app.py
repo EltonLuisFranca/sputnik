@@ -115,7 +115,8 @@ class Cerebro:
         if self._ferramentas is None:
             self._ferramentas = await self._juntar_ferramentas()
         self._ferramentas = [*self._ferramentas, *self.relogios.ferramentas()]
-        self.gerente.oferecer(self._ferramentas)
+        # Tarefa de fundo grava o resultado em disco: conversa de outras pessoas fica fora dela.
+        self.gerente.oferecer([f for f in self._ferramentas if not f.privada])
         self.maestro.oferecer(self._ferramentas)
         self._servico(self.saida.falar())
         self._servico(self.maestro.contar_novidades())
