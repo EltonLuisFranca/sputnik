@@ -40,7 +40,7 @@ void main() {
     // recorte com os cantos do card
     vec2 q = abs(meio) - tamanho * 0.5 + raio;
     float borda = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - raio;
-    float dentro = 1.0 - smoothstep(-5.0, -1.5, borda);
+    float dentro = 1.0 - smoothstep(-1.0, 0.0, borda);
 
     fragColor = vec4(cor * quadrado * dentro * forca, 0.0) * qt_Opacity;   // soma luz sobre o preto
 }
