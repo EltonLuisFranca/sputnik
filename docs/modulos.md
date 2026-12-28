@@ -49,3 +49,10 @@ Cliente MCP genérico, por HTTP, com servidores definidos só na configuração 
 - O comando vai ao executor pela entrada padrão, e não como argumento, porque o `pkexec` grava os argumentos no log do sistema. A janela de senha mostra uma descrição com segredos mascarados, e o executor confere se ela corresponde ao comando.
 - O modo vale pelo que está em `/etc/sputnik/modo-root`, que só o root escreve. A configuração do usuário não pode afrouxá-lo.
 - A senha é lembrada por alguns minutos só para o processo do cérebro. A confirmação no card continua sendo pedida a cada comando.
+
+## Ferramentas
+
+- `descrever` pode levantar `ErroDeFerramenta`, para recusar uma ação sem abrir confirmação.
+- **Exceção à tabela de `06`:** `ler_pagina` pede confirmação quando já há conteúdo externo na conversa e o endereço não veio da pessoa nem da pesquisa. Sem isso, uma página poderia fazer o modelo mandar dados para fora dentro de um endereço.
+- `executar` não pode ser liberada por inteiro: a confirmação é a única barreira contra um script que fale com o Docker.
+- A pesquisa roda em `127.0.0.1:18780` (`sistema/searxng/searxng.sh subir|parar|remover|situacao`).

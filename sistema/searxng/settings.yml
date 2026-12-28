@@ -1,0 +1,27 @@
+# O segredo vem da variável SEARXNG_SECRET, gerada na instalação. Não escreva um aqui.
+use_default_settings:
+  engines:
+    # Os da Wikimedia e o do OpenStreetMap exigem um contato público de quem opera a instância, e
+    # aqui não vão dados pessoais. Os outros dois só funcionam com Tor.
+    remove: [wikipedia, wikidata, openstreetmap, ahmia, torch]
+
+general:
+  instance_name: "Sputnik"
+  enable_metrics: false
+
+search:
+  safe_search: 0
+  autocomplete: ""      # não manda o que está sendo digitado para fora
+  default_lang: "pt-BR"
+  formats:
+    - html
+    - json              # é o que o cérebro lê
+
+server:
+  limiter: false        # só a própria máquina acessa
+  public_instance: false
+  image_proxy: false
+
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 8.0

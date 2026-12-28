@@ -1,0 +1,37 @@
+# Pesquisa do Sputnik. Use pelo searxng.sh, que gera o segredo e informa onde ele está.
+name: sputnik-searxng
+
+services:
+  searxng:
+    image: searxng/searxng:2026.12.26-34c191342@sha256:65fbc80818551d6709ec3e231a4c33fa10fa51102be750fae1cffa0f5d29103b
+    container_name: sputnik-searxng
+    # Só a própria máquina alcança. Nunca troque por 0.0.0.0.
+    ports:
+      - "127.0.0.1:${SPUTNIK_SEARXNG_PORTA:-18780}:8080"
+    environment:
+      SEARXNG_SECRET: "${SPUTNIK_SEARXNG_SEGREDO:?rode pelo searxng.sh, que gera o segredo}"
+      GRANIAN_HOST: "0.0.0.0" # dentro do contêiner
+      GRANIAN_BLOCKING_THREADS: "4"
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    tmpfs:
+      - /var/cache/searxng:size=64m,uid=977,gid=977,mode=0700
+      - /tmp:size=64m
+    user: "977:977"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 128
+    cpus: 1.5
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 60s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+    logging:
+      driver: json-file
+      options: { max-size: "1m", max-file: "2" }
