@@ -118,7 +118,7 @@ Mínimo para aceitar um modelo: 50 acertos em 60, com 10 e 12 certos nas 5 vezes
 
 - Protocolo: mensagens válidas, desconhecidas, cortadas ao meio e reconexão.
 - Máquina de estados: prioridade e transições.
-- Voz, com arquivos gravados no repositório: fala, silêncio e ruído. Confira que o detector passa de 0,5 na fala e fica abaixo no silêncio, por causa da armadilha de `04`.
+- Voz, com áudio **sintético** no repositório, nunca a voz do usuário: fala, silêncio e ruído. Confira que o detector passa de 0,5 na fala e fica abaixo no silêncio, por causa da armadilha de `04`.
 - Tarefas: limite, prioridade, cancelamento e falha isolada.
 - Segurança: tudo de `06` que puder ser automatizado.
 
