@@ -55,3 +55,21 @@ Situação: perguntas respondidas pelo usuário em 28/12/2026 (fase 0).
 ## Mudanças no sistema
 
 Nenhum pacote do sistema instalado. Criadas só pastas do próprio projeto em `~/.local/share/sputnik/` e `~/.local/state/sputnik/`.
+
+## Fase 1: o que foi medido e testado
+
+Testado em 28/12/2026 num Hyprland aninhado, com ponteiro virtual, sobre uma janela em tela cheia.
+
+| Critério | Resultado |
+|---|---|
+| Visível sobre janela em tela cheia | sim. Falta conferir com um jogo e um vídeo reais |
+| Cliques e rolagem em volta passam | 40 de 40, nos oito estados. Sobre o card, nada vaza |
+| Arraste até os quatro cantos | sim, e de um monitor para o outro. Se treme, só o olho do usuário diz |
+| Trocar de estado não tira o foco | nenhum evento de foco, inclusive com o painel abrindo embaixo do mouse |
+| Posição volta ao reiniciar o card e ao sumir um monitor | sim |
+| Confirmar ignora clique nos primeiros 500 ms | sim |
+| Consumo parado | 0,6% de um núcleo, GPU perto de zero, 280 MB de memória. O compositor gasta o mesmo com o card animado ou congelado |
+| Consumo com a onda ativa | 17% de um núcleo, em 160 Hz |
+
+- A superfície do tamanho do monitor ficou, porque não pesa em repouso. Falta medir o efeito em jogos.
+- **Teclado:** o card só o recebe depois de um clique nele ou do atalho. Pedir foco "sob demanda" assim que o painel abria roubava o teclado quando ele surgia embaixo do mouse. Usa-se a captura de foco do Hyprland (`HyprlandFocusGrab`). Efeito colateral: com o campo em uso, o primeiro clique fora só devolve o teclado.

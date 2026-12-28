@@ -114,18 +114,25 @@ Rectangle {
         solto(cx, cy, baixo);
     }
 
-    // ── teclado: só com o campo aberto ou numa confirmação ──
-    property bool pedindoTeclado: false
-    readonly property bool querTeclado: vista === "painel" || vista === "confirmar"
+    // ── teclado ──
+    // Só depois de a pessoa clicar no card ou usar o atalho. Um card que abre embaixo do mouse
+    // não pode tomar o teclado de quem está digitando em outra janela.
+    property bool comTeclado: false
+    readonly property bool aceitaTeclado: vista === "painel" || vista === "confirmar"
+    onAceitaTecladoChanged: if (!aceitaTeclado) comTeclado = false
+    function pegarTeclado() {
+        if (!aceitaTeclado)
+            return;
+        comTeclado = true;
+        if (vista === "painel")
+            campo.forceActiveFocus();
+        else
+            confirmar.forceActiveFocus();
+    }
     function abrirCampo() {
         aberto = true;
-        if (vista !== "painel")
-            return;
-        pedindoTeclado = true;
-        campo.forceActiveFocus();
-        soltarTeclado.restart();
+        pegarTeclado();
     }
-    Timer { id: soltarTeclado; interval: 150; onTriggered: card.pedindoTeclado = false }
 
     function escapar() {
         if (vista === "confirmar")
@@ -201,6 +208,8 @@ Rectangle {
     }
 
     function clicado() {
+        if (vista === "confirmar")
+            pegarTeclado();
         if (vista === "confirmar" || vista === "ouvindo")
             return;
         if (vista === "painel")
@@ -494,6 +503,12 @@ Rectangle {
                     text = "";
                 }
                 Keys.onEscapePressed: card.escapar()
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: !card.comTeclado
+                cursorShape: Qt.IBeamCursor
+                onClicked: card.pegarTeclado()
             }
             Text {
                 anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }

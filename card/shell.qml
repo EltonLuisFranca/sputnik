@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
+import Quickshell.Hyprland
 
 ShellRoot {
     id: raiz
@@ -101,15 +102,12 @@ ShellRoot {
         function situacao(): string {
             return JSON.stringify({ vista: card.vista, estado: dados.estado, mudo: dados.mudo,
                 monitor: raiz.tela ? raiz.tela.name : "", x: Math.round(card.x), y: Math.round(card.y),
-                l: Math.round(card.width), a: Math.round(card.height), teclado: janela.modoTeclado });
+                l: Math.round(card.width), a: Math.round(card.height), teclado: card.comTeclado });
         }
     }
 
     PanelWindow {
         id: janela
-
-        // 0 nenhum, 1 sob demanda, 2 exclusivo (só um instante, para o atalho abrir o campo já digitando)
-        readonly property int modoTeclado: card.pedindoTeclado ? 2 : (card.querTeclado ? 1 : 0)
 
         screen: raiz.tela
         visible: raiz.tela !== null
@@ -118,8 +116,14 @@ ShellRoot {
         anchors { top: true; bottom: true; left: true; right: true }
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "sputnik"
-        WlrLayershell.keyboardFocus: modoTeclado === 2 ? WlrKeyboardFocus.Exclusive
-            : modoTeclado === 1 ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: card.comTeclado ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+
+        // Entrega o teclado ao card na hora e avisa quando a pessoa clica fora.
+        HyprlandFocusGrab {
+            windows: [janela]
+            active: card.comTeclado
+            onCleared: card.comTeclado = false
+        }
 
         // Só o card recebe o mouse; o resto da superfície deixa o clique passar.
         mask: Region { item: card; radius: Math.round(card.radius) }
