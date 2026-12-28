@@ -13,14 +13,14 @@ Item {
     readonly property real dy: alvo.y - centro.y
     readonly property real dist: Math.hypot(dx, dy)
     // perto do card o olhar se move aos poucos; longe, vai até o limite
-    readonly property real forca: dist > 0 && acordado ? Math.min(1, dist / 260) / dist : 0
+    readonly property real forca: dist > 0 && acordado ? Math.min(1, dist / 500) / dist : 0
 
     Row {
         spacing: 8
-        x: -width / 2 + o.dx * o.forca * 30
-        y: -height / 2 + (o.acordado ? o.dy * o.forca * 7 : 0)
-        Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
-        Behavior on y { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
+        x: -width / 2 + o.dx * o.forca * 8
+        y: -height / 2 + (o.acordado ? o.dy * o.forca * 3 : 0)
+        Behavior on x { NumberAnimation { duration: 350; easing.type: Easing.OutQuad } }
+        Behavior on y { NumberAnimation { duration: 350; easing.type: Easing.OutQuad } }
         Repeater {
             model: 2
             Rectangle {
