@@ -11,6 +11,7 @@ Scope {
     property bool voz: false
     property string parcial: ""
     property string pedido: ""          // o que a pessoa pediu por último
+    property bool pedidoPorVoz: false
     property bool esperando: false      // pediu e ainda não veio nada
     property string respostaId: ""
     property string resposta: ""
@@ -89,6 +90,7 @@ Scope {
             break;
         case "pedido":
             pedido = String(msg.texto || "");
+            pedidoPorVoz = !!msg.voz;
             esperando = true;
             if (respostaPronta) {
                 resposta = "";

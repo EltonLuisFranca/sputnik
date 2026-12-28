@@ -114,6 +114,11 @@ async def _janela(args: dict[str, Any], ctx: Contexto) -> Resultado:
     raise ErroDeFerramenta("Pedi para fechar, mas a janela continua aberta. Ela pode estar perguntando se é para salvar.")
 
 
+def _descrever(args: dict[str, Any]) -> tuple[str, str]:
+    alvo = visivel(str(args.get("alvo") or "a janela em uso"))
+    return ("Fechar uma janela" if args.get("acao") == "fechar" else "Mexer nas janelas"), f"{args.get('acao')}: {alvo}"
+
+
 def criar(config: dict[str, Any]) -> list[Ferramenta]:
     return [Ferramenta(
         nome="janela",
@@ -126,5 +131,5 @@ def criar(config: dict[str, Any]) -> list[Ferramenta]:
         }, ["acao"]),
         executar=_janela,
         risco=lambda args: Risco.LEITURA if args.get("acao") == "listar" else Risco.REVERSIVEL,
-        grupo="acoes", limite_s=15,
+        descrever=_descrever, grupo="acoes", limite_s=15,
     )]

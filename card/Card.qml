@@ -50,12 +50,19 @@ Rectangle {
     onAguardandoRespostaChanged: if (!aguardandoResposta) mostrarPedido = false
     Timer { interval: 900; running: card.aguardandoResposta; onTriggered: card.mostrarPedido = true }
 
+    // Terminou de falar: a onda dá lugar ao carregando. Se voltar a falar, a onda volta.
+    property bool jaFalou: false
+    readonly property bool transcrevendo: vista === "ouvindo" && jaFalou && !modelo.voz
+    readonly property bool falandoAgora: vista === "ouvindo" && modelo.voz
+    onFalandoAgoraChanged: if (falandoAgora) jaFalou = true
+    onVistaChanged: if (vista !== "ouvindo") jaFalou = false
+
     // ── tamanho ──
     readonly property var alvo: {
         switch (vista) {
         case "percebeu": return [150, 34];
         case "ouvindo": return [300, modelo.parcial ? 78 : 56];
-        case "pensando": return [180, 40];
+        case "pensando": return [120, 40];
         case "trabalhando": return [Math.max(200, 60 + Math.min(6, modelo.tarefas.count) * 26), 40];
         case "painel": return [420, Math.min(480, painel.alturaIdeal)];
         case "confirmar": return [420, Math.min(480, confirmar.alturaIdeal)];
@@ -412,6 +419,13 @@ Rectangle {
             cor: card.destaque
             alvo: card.modelo.bandas
             ativa: card.vista === "ouvindo" && card.modelo.voz
+            opacity: card.transcrevendo ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: 150 } }
+        }
+        Carregando {
+            anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 16 }
+            opacity: card.transcrevendo ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 150 } }
         }
         Text {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 20; bottomMargin: 10 }
@@ -424,31 +438,18 @@ Rectangle {
         }
     }
 
-    // ── pensando: brilho percorrendo a pílula ──
+    // ── pensando ──
     Vista {
         ativa: card.vista === "pensando"
         reduzir: card.reduzir
-        Item {
-            anchors.centerIn: parent
-            width: parent.width - 48
-            height: 4
-            Rectangle { anchors.fill: parent; radius: 2; color: Qt.rgba(1, 1, 1, 0.12) }
-            Item {
-                anchors.fill: parent
-                clip: true
-                Rectangle {
-                    width: 70; height: 4
-                    x: card.reduzir ? (parent.width - width) / 2
-                        : -width + (parent.width + width) * (0.5 - 0.5 * Math.cos(card.tempo * 2.4))
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: "transparent" }
-                        GradientStop { position: 0.5; color: card.destaque }
-                        GradientStop { position: 1; color: "transparent" }
-                    }
-                }
-            }
-        }
+        Carregando { anchors.centerIn: parent }
+    }
+
+    component Carregando: Bolinha {
+        width: 24; height: 24
+        giro: card.tempo * 260 % 360
+        cor: card.destaque
+        enabled: false      // só enfeite: o clique é do card
     }
 
     component Bolinhas: Row {
@@ -686,11 +687,12 @@ Rectangle {
                     property bool demorou: false
                     visible: card.modelo.esperando && ["pensando", "trabalhando"].indexOf(card.estado) >= 0
                     onVisibleChanged: demorou = false
-                    height: 20
+                    height: card.modelo.pedidoPorVoz ? 26 : 20
                     spacing: 5
+                    Carregando { visible: card.modelo.pedidoPorVoz; anchors.verticalCenter: parent.verticalCenter }
                     Timer { interval: 8000; running: carregando.visible; onTriggered: carregando.demorou = true }
                     Repeater {
-                        model: 3
+                        model: card.modelo.pedidoPorVoz ? 0 : 3
                         Rectangle {
                             required property int index
                             anchors.verticalCenter: parent.verticalCenter
