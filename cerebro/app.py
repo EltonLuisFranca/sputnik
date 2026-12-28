@@ -30,6 +30,8 @@ log = logging.getLogger("sputnik.app")
 
 VERSAO_PROTOCOLO = 1
 ERRO_NA_TELA = 12           # segundos
+NAO_ENTENDI_NA_TELA = 4
+OUVIR_CLICADO = 8           # segundos para começar a falar depois do clique
 OUVINDO_MAXIMO = 40         # rede de segurança, caso a voz não avise que terminou
 FALA_MAXIMA = 60
 PAUSA_ANTES_DE_AVISAR = 4
@@ -93,6 +95,8 @@ class Cerebro:
         self._erro: dict | None = None
         self._erro_do_microfone = False
         self._parcial = ""
+        self._pedido: dict | None = None    # o último, para o card mostrar
+        self._mudo_depois = False       # estava no mudo e clicou para falar: volta ao mudo em seguida
         self._falando = False
         self._por_voz = False           # o último pedido veio por voz
         self._relogios: dict[str, asyncio.TimerHandle] = {}
@@ -211,7 +215,10 @@ class Cerebro:
                 self.confirmacoes.responder(msg.get("id"), msg.get("ok"))
             case "cancelar":
                 self._fazer(self.gerente.cancelar(str(msg.get("id"))))
+            case "ouvir":
+                self._fazer(self.ouvir_agora())
             case "mudo":
+                self._mudo_depois = False
                 self._fazer(self.mudar_mudo(ligado))
             case "falar":
                 if self.voz:
@@ -253,7 +260,10 @@ class Cerebro:
         mensagens = [{"t": "ola", "v": VERSAO_PROTOCOLO}]
         mensagens += self.relogios.mensagens()
         mensagens += [t.mensagem() for t in self.gerente.tarefas.values()]
-        mensagens += self.saida.mensagens()
+        if self._pedido:
+            mensagens.append(self._pedido)
+        if self.saida.em_curso or not self.maestro.pensando:   # pensando: a resposta que existe é a do pedido anterior
+            mensagens += self.saida.mensagens()
         if self._erro:
             mensagens.append(self._erro)
         if self.confirmacoes.pendente:
@@ -269,6 +279,8 @@ class Cerebro:
     def pedir(self, texto: str, *, por_voz: bool) -> None:
         log.info("pedido por %s, %d caracteres", "voz" if por_voz else "texto", len(texto))     # nunca o conteúdo
         self._por_voz = por_voz
+        self._pedido = {"t": "pedido", "texto": texto, "voz": por_voz}
+        self.servidor.transmitir(self._pedido)      # aparece na hora, antes de o modelo começar
         self._limpar_erro()
         if self.estados.janela and self.voz and not por_voz:
             self._fazer(self.voz.abrir_janela(0))       # escreveu em vez de falar: não precisa mais ouvir
@@ -286,6 +298,22 @@ class Cerebro:
         await asyncio.gather(self.mudar_mudo(True), self.saida.calar(), self.maestro.parar(),
                              self.gerente.cancelar_todas(), return_exceptions=True)
         self.estados.mudar(respondendo=False, ouvindo=False, percebeu=False)
+
+    async def ouvir_agora(self) -> None:
+        """Clicou para falar: escuta uma fala sem precisar chamar, mesmo no mudo."""
+        if not self.voz:
+            self.errar("A voz não está disponível. Escreva o pedido")
+            return
+        if self.estados.mudo:
+            self._mudo_depois = True
+            await self.voz.mudo(False)
+            self.estados.mudar(mudo=False)
+        await self.voz.ouvir(OUVIR_CLICADO)
+
+    def _voltar_ao_mudo(self) -> None:
+        if self._mudo_depois:
+            self._mudo_depois = False
+            self._fazer(self.mudar_mudo(True))
 
     async def mudar_mudo(self, ligado: bool) -> None:
         if self.voz:
@@ -308,12 +336,12 @@ class Cerebro:
         except (OSError, ValueError, AttributeError):
             return True     # na dúvida, microfone fechado
 
-    def errar(self, texto: str, acao: str = "") -> None:
+    def errar(self, texto: str, acao: str = "", segundos: float = ERRO_NA_TELA) -> None:
         self._erro = {"t": "erro", "texto": texto, "acao": acao}
         self._erro_do_microfone = False
         self.servidor.transmitir(self._erro)
         self.estados.mudar(erro=True)
-        self._daqui_a("erro", ERRO_NA_TELA, self._limpar_erro)
+        self._daqui_a("erro", segundos, self._limpar_erro)
 
     def _limpar_erro(self) -> None:
         self._parar_relogio("erro")
@@ -403,10 +431,15 @@ class Cerebro:
         self._parou_de_ouvir()
         if texto.strip():
             self.pedir(texto, por_voz=True)
+        self._voltar_ao_mudo()
 
-    def desistiu(self) -> None:
+    def desistiu(self, motivo: str = "") -> None:
+        log.info("a escuta terminou sem pedido")
         self._fechar_janela()
         self._parou_de_ouvir()
+        if motivo:
+            self.errar(motivo, segundos=NAO_ENTENDI_NA_TELA)
+        self._voltar_ao_mudo()
 
     def _parou_de_ouvir(self) -> None:
         self._parar_relogio("ouvindo")

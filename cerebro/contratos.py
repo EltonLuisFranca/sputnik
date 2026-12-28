@@ -90,7 +90,8 @@ class OuvinteVoz(Protocol):
     def ativou(self) -> None: ...                        # palavra de ativação ou tecla
     def parcial(self, texto: str) -> None: ...
     def frase(self, texto: str) -> None: ...             # fala completa, sem a palavra de ativação
-    def desistiu(self) -> None: ...                      # ativou e ninguém falou, ou nada confiável
+    # Ativou e ninguém falou, ou nada confiável. Com motivo quando a pessoa chamou de propósito.
+    def desistiu(self, motivo: str = "") -> None: ...
     def falando(self, ligado: bool) -> None: ...         # o assistente começou ou parou de falar
     def interrompido(self) -> None: ...                  # a pessoa falou por cima
     def microfone(self, disponivel: bool, motivo: str) -> None: ...
@@ -101,6 +102,7 @@ class Voz(Protocol):
     async def encerrar(self) -> None: ...
     async def mudo(self, ligado: bool) -> None: ...          # ligado mata a captura de verdade
     async def falar_segurando(self, ligado: bool) -> None: ...
+    async def ouvir(self, segundos: float) -> None: ...      # clique: a próxima fala dispensa o nome
     async def dizer(self, texto: str) -> None: ...           # enfileira uma frase
     async def calar(self) -> None: ...                       # para na hora e esvazia a fila
     async def abrir_janela(self, segundos: float) -> None: ...  # continuação sem ativação

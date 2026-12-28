@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from cerebro.voz.ajustes import BLOCO, Ajustes, blocos
-from cerebro.voz.escuta import ANEL, Escuta, Fase
+from cerebro.voz.escuta import ANEL, NAO_ENTENDEU, Escuta, Fase
 from cerebro.voz.transcricao import Transcrito
 
 from .conftest import Ouvinte
@@ -274,3 +274,39 @@ def test_descarta_o_que_nao_e_confiavel(texto, confianca):
     m.passar(1, 0.9, nota=0.9)
     m.passar(1)
     assert m.ouvinte.nomes() == ["ativou", "desistiu"]
+
+
+def test_reconhece_o_nome_pela_transcricao():
+    m = Mesa()
+    m.escuta._pode_espreitar = lambda: True
+    m.textos = ["Alô, Sputnik, abre", "Alô, Sputnik, abre o navegador."]
+    m.passar(1)
+    m.passar(2.5, 0.9)
+    m.passar(1)
+    assert m.ouvinte.nomes() == ["ativou", "frase"]
+    assert m.ouvinte.de("frase") == [("Abre o navegador.",)]
+
+
+def test_conversa_sem_o_nome_e_descartada():
+    m = Mesa()
+    m.escuta._pode_espreitar = lambda: True
+    m.textos = ["Hoje eu vou", "Hoje eu vou almoçar"] + ["não devia"] * 5
+    m.passar(1)
+    m.passar(20, 0.9)
+    m.passar(1)
+    assert m.ouvinte.nomes() == [] and len(m.audios) == 2
+    assert max(len(a) for a in m.audios) <= 3.1 * 16000      # nunca passa do começo da fala
+
+
+def test_clique_dispensa_o_nome_e_avisa_se_nao_entender():
+    m = Mesa()
+    m.passar(1)
+    m.escuta.ouvir(8)
+    m.passar(1, 0.9)
+    m.passar(1)
+    assert m.ouvinte.nomes() == ["ativou", "frase"]
+    m.confianca = -3
+    m.escuta.ouvir(8)
+    m.passar(1, 0.9)
+    m.passar(1)
+    assert m.ouvinte.de("desistiu") == [(NAO_ENTENDEU,)]

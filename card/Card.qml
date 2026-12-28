@@ -34,7 +34,7 @@ Rectangle {
             return estado;
         if (mostrandoVolume)
             return "volume";
-        if (aberto || estado === "respondendo")
+        if (aberto || estado === "respondendo" || (estado === "pensando" && mostrarPedido))
             return "painel";
         if (estado === "pensando" || estado === "trabalhando" || estado === "percebeu")
             return estado;
@@ -42,6 +42,13 @@ Rectangle {
             return "relogio";
         return modelo.mudo ? "mudo" : "repouso";
     }
+
+    // Pedido por voz: se a resposta não vem logo, abre com o que ele ouviu e o carregando. A espera
+    // evita abrir o painel para ajustes rápidos, como o volume.
+    property bool mostrarPedido: false
+    readonly property bool aguardandoResposta: modelo.esperando && estado === "pensando"
+    onAguardandoRespostaChanged: if (!aguardandoResposta) mostrarPedido = false
+    Timer { interval: 900; running: card.aguardandoResposta; onTriggered: card.mostrarPedido = true }
 
     // ── tamanho ──
     readonly property var alvo: {
@@ -647,6 +654,61 @@ Rectangle {
                     }
                 }
 
+                // O que a pessoa pediu, à direita, como numa conversa.
+                Item {
+                    visible: card.modelo.pedido !== ""
+                    width: coluna.width
+                    height: balao.height
+                    Rectangle {
+                        id: balao
+                        anchors.right: parent.right
+                        width: textoPedido.width + 26
+                        height: textoPedido.height + 16
+                        radius: 16
+                        color: Qt.rgba(1, 1, 1, 0.13)
+                        Text {
+                            id: textoPedido
+                            x: 13; y: 8
+                            width: Math.min(implicitWidth, coluna.width - 70)
+                            text: card.modelo.pedido
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 6
+                            elide: Text.ElideRight
+                            color: "white"
+                            font { family: card.fonte; pixelSize: 14 }
+                        }
+                    }
+                }
+
+                Row {
+                    id: carregando
+                    property bool demorou: false
+                    visible: card.modelo.esperando && ["pensando", "trabalhando"].indexOf(card.estado) >= 0
+                    onVisibleChanged: demorou = false
+                    height: 20
+                    spacing: 5
+                    Timer { interval: 8000; running: carregando.visible; onTriggered: carregando.demorou = true }
+                    Repeater {
+                        model: 3
+                        Rectangle {
+                            required property int index
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 7; height: 7; radius: 3.5
+                            color: "#a06bff"
+                            opacity: card.reduzir ? 0.8 : 0.35 + 0.65 * Math.max(0, Math.sin(card.tempo * 6 - index * 0.9))
+                        }
+                    }
+                    Text {
+                        visible: carregando.demorou
+                        leftPadding: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Ainda trabalhando nisso…"
+                        color: card.apagado
+                        font { family: card.fonte; pixelSize: 13 }
+                    }
+                }
+
                 Text {
                     width: parent.width
                     visible: text !== ""
@@ -690,14 +752,15 @@ Rectangle {
             border { width: 1; color: campo.activeFocus ? Qt.alpha(card.destaque, 0.6) : "transparent" }
             TextInput {
                 id: campo
-                anchors { fill: parent; leftMargin: 16; rightMargin: 16 }
+                anchors { fill: parent; leftMargin: 16; rightMargin: 42 }
                 verticalAlignment: TextInput.AlignVCenter
                 clip: true
                 color: "white"
                 selectionColor: card.destaque
                 selectByMouse: true
                 font { family: card.fonte; pixelSize: 14 }
-                onAccepted: {
+                onAccepted: mandar()
+                function mandar() {
                     const t = text.trim();
                     if (!t || !card.modelo.ligado)
                         return;
@@ -718,6 +781,40 @@ Rectangle {
                 text: card.modelo.ligado ? "Pergunte ou peça algo" : "O Sputnik está desligado"
                 color: card.apagado
                 font { family: card.fonte; pixelSize: 14 }
+            }
+            // Vazio: falar. Com texto: enviar.
+            Rectangle {
+                anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter }
+                width: 28; height: 28; radius: 14
+                visible: card.modelo.ligado
+                color: areaFalar.containsMouse ? "#8d5cf0" : "#7447d6"
+                Row {
+                    anchors.centerIn: parent
+                    visible: campo.text === ""
+                    spacing: 2.5
+                    Repeater {
+                        model: [6, 13, 9, 5]
+                        Rectangle {
+                            required property int modelData
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 2; height: modelData; radius: 1
+                        }
+                    }
+                }
+                Text {
+                    anchors.centerIn: parent
+                    visible: campo.text !== ""
+                    text: "↑"
+                    color: "white"
+                    font { family: card.fonte; pixelSize: 16; weight: Font.Bold }
+                }
+                MouseArea {
+                    id: areaFalar
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: campo.text === "" ? card.modelo.enviar({ t: "ouvir" }) : campo.mandar()
+                }
             }
         }
     }

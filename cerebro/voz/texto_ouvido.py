@@ -9,7 +9,7 @@ from difflib import SequenceMatcher
 
 # Como os modelos costumam escrever os nomes quando erram.
 _COMO_SAI = {
-    "sputnik": ("escutinique", "escutenique", "esputinique", "sputinique", "spooknick"),
+    "sputnik": ("escutinique", "escutenique", "esputinique", "sputinique", "spooknick", "espotenic"),
     "jarvis": ("jarbas", "djarvis", "jarves"),
 }
 _CHAMADOS = {"ei", "hey", "hei", "oi", "ok", "ola", "rei", "e", "ai", "o"}
@@ -35,6 +35,15 @@ def _parecido(palavra: str, nomes: tuple[str, ...]) -> float:
     palavra = simples(palavra).replace("-", "")
     formas = [f for n in nomes for f in (simples(n), *_COMO_SAI.get(simples(n), ()))]
     return max((SequenceMatcher(None, palavra, f).ratio() for f in formas), default=0.0)
+
+
+def chamou(texto: str, nomes: tuple[str, ...]) -> bool:
+    """O nome aparece logo no começo da fala? "Alô, Sputnik" às vezes sai "A Lowe Sputnik"."""
+    palavras = [p.group() for p in _PALAVRA.finditer(texto)][:5]
+    return any(
+        _parecido(re.sub(r"\W", "", junto), nomes) >= 0.8
+        for i, p in enumerate(palavras[:4]) for junto in (p, "".join(palavras[i:i + 2]))
+    )
 
 
 def tirar_nome(texto: str, nomes: tuple[str, ...], ativou: bool) -> str:

@@ -22,6 +22,8 @@ Cada módulo recebe a configuração inteira, um dicionário lido de `~/.config/
 | `{"t":"parar_tudo"}` | terminal ou atalho → cérebro | cancela tudo, recusa confirmações, cala a fala e corta o microfone |
 | `{"t":"tarefa","situacao":"rodando\|pronta\|falhou\|cancelada\|interrompida\|removida"}` | cérebro → card | situações possíveis |
 | `{"t":"fala","ligado":true}` | cérebro → card | o assistente está falando |
+| `{"t":"pedido","texto":"...","voz":false}` | cérebro → card | eco imediato do que a pessoa pediu, antes de o modelo começar |
+| `{"t":"ouvir"}` | card → cérebro | clicou para falar: a próxima fala dispensa o nome. Se estava no mudo, volta ao mudo depois |
 | `{"t":"volume","de":40,"para":50,"mudo":false}` | cérebro → card | anima a barra de volume por uns 2 s. Passageira, fica fora do `sincronizar` |
 | `{"t":"relogio","id":"k1","nome":"Café","situacao":"rodando\|pausado\|fim\|removido","inicio":epoch,"duracao":300,"decorrido":0}` | cérebro → card | cronômetro (`duracao` nula) ou contagem regressiva. O card conta a partir de `inicio` |
 | `{"t":"relogio","id":"k1","acao":"pausar\|continuar\|parar"}` | card → cérebro | botões da contagem |
@@ -66,8 +68,10 @@ Pedidos do usuário em 28/12/2026. `cerebro/relogio.py` guarda a hora de início
 
 ## Voz
 
+- `desistiu(motivo)` leva um motivo quando a pessoa chamou de propósito, e o card mostra: "Não entendi. Pode repetir?". Sem motivo, encerra calado.
 - `desistiu()` também avisa que a janela de conversa expirou, ou que pediram para ouvir com o microfone desligado.
 - `ativou()` também vem quando a pessoa começa a falar dentro da janela.
+- "Sputnik" é reconhecido pela transcrição do começo de cada fala (até 3 s), sem modelo treinado. Tudo acontece na máquina, e o que não começa pelo nome é descartado sem registro. Desliga com `chamar_pelo_texto = false` em `[voz]`.
 - `abrir_janela` durante a fala só começa a contar quando ela termina. `abrir_janela(0)` fecha.
 - A transcrição usa `whisper.cpp` com Vulkan, compilado por `python -m cerebro.voz.compilar` sem instalar nada no sistema. Sem ele, usa `faster-whisper` na CPU.
 

@@ -101,7 +101,8 @@ async def test_sincronizar_depois_de_reconectar(montar):
     await novo.tipo("estado")
     tipos = [m["t"] for m in novo.recebidas]
     assert tipos[:2] == ["ola", "ola"] and tipos[-1] == "estado"
-    assert novo.texto().strip() == "Primeira."
+    # O card mostra o pedido em andamento, e não a resposta do anterior embaixo dele.
+    assert (await novo.tipo("pedido"))["texto"] == "dois" and novo.texto() == ""
     assert await novo.tipo("confirmar") == pedida
     assert novo.recebidas[-1]["estado"] == "confirmar"
     novo.mandar(t="resposta", id=pedida["id"], ok=True)

@@ -10,6 +10,8 @@ Scope {
     property var bandas: []
     property bool voz: false
     property string parcial: ""
+    property string pedido: ""          // o que a pessoa pediu por último
+    property bool esperando: false      // pediu e ainda não veio nada
     property string respostaId: ""
     property string resposta: ""
     property var fontes: []
@@ -49,7 +51,8 @@ Scope {
         case "ola":   // o cérebro vai mandar tudo de novo: esquece o que havia
             listaTarefas.clear();
             listaRelogios.clear();
-            respostaId = resposta = parcial = erroTexto = erroAcao = "";
+            esperando = false;
+            pedido = respostaId = resposta = parcial = erroTexto = erroAcao = "";
             fontes = [];
             bandas = [];
             respostaPronta = true;
@@ -84,8 +87,19 @@ Scope {
         case "parcial":
             parcial = String(msg.texto || "");
             break;
+        case "pedido":
+            pedido = String(msg.texto || "");
+            esperando = true;
+            if (respostaPronta) {
+                resposta = "";
+                fontes = [];
+            }
+            break;
         case "texto":
             if (msg.id !== respostaId) {
+                if (!esperando)
+                    pedido = "";        // aviso que não responde a um pedido: tarefa pronta, fim da contagem
+                esperando = false;
                 respostaId = msg.id;
                 resposta = "";
                 fontes = [];

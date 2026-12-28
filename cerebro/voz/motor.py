@@ -92,6 +92,9 @@ class VozLocal:
             parciais=lambda: bool(
                 self._a.parciais and self._transcritor and self._transcritor.rapido
             ),
+            espreitar=lambda: bool(
+                self._a.chamar_pelo_texto and self._transcritor and self._transcritor.rapido
+            ),
         )
         # Carrega em segundo plano: a onda e a ativação já funcionam, e a primeira frase espera.
         self._pesado.submit(self._carregar_transcritor)
@@ -123,6 +126,14 @@ class VozLocal:
             self._escuta.segurar(ligado)
         elif ligado:
             self._avisar("desistiu")
+
+    async def ouvir(self, segundos: float) -> None:
+        for _ in range(60):             # o microfone pode estar acabando de abrir
+            if self._ouvindo:
+                self._escuta.ouvir(segundos)
+                return
+            await asyncio.sleep(0.05)
+        self._avisar("desistiu")
 
     async def dizer(self, texto: str) -> None:
         if self._fala:

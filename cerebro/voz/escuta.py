@@ -17,7 +17,7 @@ import numpy as np
 from .ajustes import Ajustes, blocos
 from .detector import Trecho
 from .onda import FAIXAS, Onda
-from .texto_ouvido import inventado, tirar_nome
+from .texto_ouvido import chamou, inventado, tirar_nome
 from .transcricao import Transcrito
 
 log = logging.getLogger(__name__)
@@ -32,6 +32,9 @@ ADIANTAR = FOLGA              # silêncio que já vale começar a transcrever
 PARCIAL = blocos(2)           # cada parcial pode atrasar a transcrição final
 ONDA_APAGA = blocos(0.3)
 CAUDA_DA_FALA = blocos(0.25)  # resto de eco logo depois que o assistente para
+ESPREITAS = (blocos(1.5), blocos(3))  # quando conferir se uma fala começou pelo nome
+NAO_OUVIU = "Não ouvi o pedido. Pode repetir?"
+NAO_ENTENDEU = "Não entendi. Pode repetir?"
 SO_O_NOME = 4                 # blocos com voz depois da ativação que ainda são o fim do nome
 
 
@@ -55,10 +58,12 @@ class Escuta:
         calar: Callable[[], None],
         dica: Callable[[], str] = lambda: "",
         parciais: Callable[[], bool] = lambda: False,
+        espreitar: Callable[[], bool] = lambda: False,
     ) -> None:
         self._a, self._detector, self._ativador = a, detector, ativador
         self._avisar, self._submeter, self._transcrever = avisar, submeter, transcrever
         self._calar, self._dica, self._parciais = calar, dica, parciais
+        self._pode_espreitar = espreitar
         self._trava = threading.RLock()
         self._interromper = blocos(a.interromper_s)
         self.por_voz = True      # falso na reserva: só a ativação ou um clique interrompem
@@ -73,6 +78,7 @@ class Escuta:
         self._onda_acesa = self._percebeu = False
         self._surdo_ate = self._ativa_de_novo = 0
         self._janela_depois = 0.0
+        self._espreitado = -1                   # começo da última fala já conferida até o fim
         self._repouso()
 
     def _repouso(self) -> None:
@@ -82,6 +88,9 @@ class Escuta:
         self._resultado: Transcrito | None = None
         self._ativou = False                    # o áudio inclui a palavra de ativação
         self._soltar_em = 0
+        self._chamado = False       # a pessoa chamou de propósito: se não der certo, ela precisa saber
+        self._espreita: list[np.ndarray] | None = None      # começo de uma fala que talvez seja com ele
+        self._conferindo = False
 
     # Comandos, vindos de outras threads
 
@@ -123,12 +132,24 @@ class Escuta:
                 if segundos > 0:
                     self._aguardar(blocos(segundos))
 
+    def ouvir(self, segundos: float) -> None:
+        """Pedido por um clique: a próxima fala é com o assistente, sem precisar chamar."""
+        with self._trava:
+            self._janela_depois = 0.0
+            self._calar()
+            self._repouso()
+            self._chamado = True
+            self._ativou = True         # já avisa aqui, e não de novo quando a pessoa começar
+            self._aguardar(blocos(segundos))
+            self._avisar("ativou")
+
     def segurar(self, ligado: bool) -> None:
         with self._trava:
             if ligado and self._fase is not Fase.SEGURANDO:
                 self._janela_depois = 0.0
                 self._calar()
                 self._repouso()
+                self._chamado = True
                 self._fase = Fase.SEGURANDO
                 self._gravar_desde(self._n - FOLGA)
                 self._avisar("ativou")
@@ -150,6 +171,7 @@ class Escuta:
                 self._gravacao.append(x)
                 self._com_voz += p >= self._a.limiar_voz
             if not self._ouvir_nome(nota):
+                self._espreitar(x)
                 self._andar()
 
     def _mostrar(self, amostras: np.ndarray) -> None:
@@ -183,13 +205,67 @@ class Escuta:
         self._ativa_de_novo = self._n + REPETICAO
         self._janela_depois = 0.0
         self._repouso()
-        self._ativou = True
+        self._chamado = self._ativou = True
         self._fase = Fase.GRAVANDO
         # Leva junto a palavra de ativação: o texto sai melhor inteiro, e o nome é tirado depois.
         inicio = self._trecho.inicio if self._trecho.ativo else self._n
         self._gravar_desde(max(inicio - FOLGA, self._n - ANTES_DA_ATIVACAO))
         self._avisar("ativou")
         return True
+
+    def _espreitar(self, x: np.ndarray) -> None:
+        """Ouve o começo de cada fala só para saber se é com o assistente. Nada disso é mostrado,
+        registrado nem guardado: sem o nome, o áudio e o texto somem aqui."""
+        t = self._trecho
+        if self._fase is not Fase.REPOUSO or self._falando or self._n < self._surdo_ate:
+            self._espreita = None
+            return
+        if self._espreita is None:
+            if not (t.ativo and t.seguidos >= 2 and t.inicio != self._espreitado
+                    and self._pode_espreitar()):
+                return
+            quantos = min(len(self._anel), self._n - t.inicio + 1 + FOLGA)
+            self._espreita = list(self._anel)[len(self._anel) - quantos:]
+            self._espreitas = 0
+            self._comeco = t.inicio
+        else:
+            self._espreita.append(x)
+        if self._conferindo:
+            return
+        acabou = not t.ativo or t.silencio >= ADIANTAR
+        if acabou or len(self._espreita) >= ESPREITAS[self._espreitas]:
+            self._espreitas += 1
+            self._conferir(self._espreita, acabou or self._espreitas == len(ESPREITAS))
+
+    def _conferir(self, espreita: list[np.ndarray], ultima: bool) -> None:
+        self._conferindo = True
+        audio = np.concatenate(espreita)
+
+        def trabalho() -> None:
+            try:
+                r = self._transcrever(audio)
+            except Exception:
+                log.exception("a transcrição falhou")
+                r = Transcrito("", -10.0)
+            with self._trava:
+                self._conferindo = False
+                if self._espreita is not espreita:
+                    return              # algo mais importante começou, ou desligaram o microfone
+                a = self._a
+                if not inventado(r.texto, r.confianca, a.confianca_minima, self._dica()) \
+                        and chamou(r.texto, a.nomes):
+                    self._repouso()
+                    self._chamado = self._ativou = True
+                    self._fase = Fase.GRAVANDO
+                    self._gravacao = espreita
+                    self._com_voz = SO_O_NOME   # se foi só o nome, o texto inteiro vai dizer
+                    self._ultima_parcial = self._piso = self._n
+                    self._ativa_de_novo = self._n + REPETICAO
+                    self._avisar("ativou")
+                elif ultima:
+                    self._espreitado, self._espreita = self._comeco, None
+
+        self._submeter(trabalho)
 
     def _andar(self) -> None:
         t, fase = self._trecho, self._fase
@@ -255,9 +331,10 @@ class Escuta:
             elif self._resultado is not None:
                 self._concluir(self._resultado)
 
-    def _desistir(self) -> None:
+    def _desistir(self, motivo: str = NAO_OUVIU) -> None:
+        motivo = (motivo,) if self._chamado else ()
         self._repouso()
-        self._avisar("desistiu")
+        self._avisar("desistiu", *motivo)
 
     # Transcrição
 
@@ -288,7 +365,8 @@ class Escuta:
 
     def _concluir(self, r: Transcrito) -> None:
         if inventado(r.texto, r.confianca, self._a.confianca_minima, self._dica()):
-            self._desistir()
+            log.info("fala descartada, confiança %.2f", r.confianca)     # nunca o texto
+            self._desistir(NAO_ENTENDEU)
             return
         texto = tirar_nome(r.texto, self._a.nomes, self._ativou)
         if texto:

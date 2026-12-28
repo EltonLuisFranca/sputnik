@@ -32,6 +32,9 @@ class Ajustes:
     limiar_ativacao: float = 0.5
     limiar_ativacao_falando: float = 0.8  # só na reserva, sem cancelamento de eco
     nomes: tuple[str, ...] = ("sputnik", "jarvis")  # tirados do começo da frase
+    # Transcreve o começo de cada fala, na própria máquina, e só segue se ouvir um dos nomes. O resto
+    # é descartado. Só com a transcrição na placa, que é rápida o bastante.
+    chamar_pelo_texto: bool = True
 
     # Detector de voz.
     limiar_voz: float = 0.5
