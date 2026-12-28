@@ -47,7 +47,7 @@ class Ajustes:
     modelo_placa: str = "ggml-large-v3-turbo-q5_0.bin"
     modelo_cpu: str = "faster-whisper-small"
     servidor_whisper: str = ""  # vazio = <dados>/bin/whisper-server
-    palavras: tuple[str, ...] = ("Spotify", "Claude", "Firefox", "htop")
+    palavras: tuple[str, ...] = ("Spotify", "Claude", "Google Chrome", "VS Code", "Downloads")
     confianca_minima: float = -0.9
     parciais: bool = True  # só com o whisper.cpp, que é rápido o bastante
 

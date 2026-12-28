@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-import configparser
-import difflib
+import asyncio
 import os
 import re
-import shlex
 import shutil
-import unicodedata
 import uuid
-from collections.abc import Iterator
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -22,137 +17,17 @@ from cerebro.contratos import (
 from .caminhos import resolver
 from .comum import cortar, objeto, opcao, texto, visivel
 from .internet import mesma_url
+from .janelas import Janela, abertas, do_programa, focar
 from .processos import rodar
+from .programas import _NAVEGADOR, Programa, procurar_programa, programa_do_apelido, simples
 from .rede import conferir_url
 
 # Abrir um destes executaria código. Arquivo baixado nunca é executado.
 _EXECUTAVEIS = {".desktop", ".appimage", ".exe", ".msi", ".bat", ".cmd", ".com", ".scr", ".lnk", ".jar",
                 ".jnlp", ".run", ".url", ".flatpakref", ".flatpakrepo", ".reg", ".vbs", ".ps1", ".hta"}
-_NAVEGADOR = {"navegador", "browser", "internet", "navegador de internet"}
-_PADROES = {     # apelido: tipo cujo programa padrão atende
-    "arquivos": "inode/directory", "gerenciador de arquivos": "inode/directory", "pastas": "inode/directory",
-    "email": "x-scheme-handler/mailto", "e-mail": "x-scheme-handler/mailto",
-    "editor de texto": "text/plain", "bloco de notas": "text/plain",
-}
 _TERMINAIS = ("ghostty", "kitty", "foot", "alacritty", "wezterm", "konsole", "gnome-terminal", "xterm")
 _SESSAO = ("WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE",
            "HYPRLAND_INSTANCE_SIGNATURE", "XDG_DATA_DIRS", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "PATH")
-
-
-@dataclass(frozen=True)
-class Programa:
-    id: str
-    nome: str
-    comando: tuple[str, ...]
-    terminal: bool
-    nomes: frozenset[str]       # nome, identificador e executável
-    assuntos: frozenset[str]    # categoria e palavras-chave
-    visivel: bool = True        # aparece no menu de programas
-
-
-def _simples(nome: str) -> str:
-    sem = unicodedata.normalize("NFKD", nome)
-    return "".join(c for c in sem if not unicodedata.combining(c)).casefold().strip()
-
-
-def _pastas_de_programas() -> list[Path]:
-    dados = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
-    outras = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share:/var/lib/flatpak/exports/share"
-    return [Path(p) / "applications" for p in [dados, *outras.split(":")] if p]
-
-
-def _ler_desktop(arquivo: Path, id_: str) -> Programa | None:
-    leitor = configparser.RawConfigParser(strict=False, delimiters=("=",), comment_prefixes=("#",))
-    leitor.optionxform = str
-    try:
-        leitor.read_string(arquivo.read_text("utf-8", "replace"))
-        dados = leitor["Desktop Entry"]
-        # Códigos de campo (%u, %F) são trocados por arquivos, que aqui não há.
-        comando = [re.sub(r"%[a-zA-Z]", "", p) if not re.fullmatch(r"%[a-zA-Z]", p) else ""
-                   for p in shlex.split(dados.get("Exec", ""))]
-    except (OSError, configparser.Error, KeyError, ValueError):
-        return None
-    comando = [p.replace("%%", "%") for p in comando if p]
-    if not comando or dados.get("Type", "Application") != "Application" or dados.get("Hidden") == "true":
-        return None
-    nome = dados.get("Name[pt_BR]") or dados.get("Name[pt]") or dados.get("Name") or id_
-    nomes = [nome, dados.get("Name", ""), id_, Path(comando[0]).name]
-    assuntos = []
-    if dados.get("NoDisplay") != "true":
-        for chave in ("GenericName[pt_BR]", "GenericName", "Keywords[pt_BR]", "Keywords"):
-            assuntos += dados.get(chave, "").split(";")
-    limpar = lambda termos: frozenset(_simples(t) for t in termos if t.strip())  # noqa: E731
-    return Programa(id_, nome, tuple(comando), dados.get("Terminal") == "true", limpar(nomes), limpar(assuntos),
-                    dados.get("NoDisplay") != "true")
-
-
-def _programas() -> Iterator[Programa]:
-    vistos = set()
-    for pasta in _pastas_de_programas():
-        for arquivo in sorted(pasta.rglob("*.desktop")):
-            id_ = str(arquivo.relative_to(pasta)).replace("/", "-").removesuffix(".desktop")
-            if id_ not in vistos:     # a pasta do usuário vence a do sistema
-                vistos.add(id_)
-                if programa := _ler_desktop(arquivo, id_):
-                    yield programa
-
-
-# Palavras que a pessoa fala em volta do nome: "o Zen", "navegador Zen", "programa Steam".
-_ENFEITES = {"o", "a", "os", "as", "meu", "minha", "app", "aplicativo", "programa", "navegador", "editor"}
-
-
-def _junto(nome: str) -> str:
-    """Só letras e números: "VS Code", "vs-code" e "vscode" ficam iguais."""
-    return re.sub(r"[\W_]+", "", nome)
-
-
-def _procurar_programa(nome: str) -> tuple[Programa | None, list[str]]:
-    """O programa, ou nomes parecidos para o modelo escolher."""
-    alvo = _simples(nome)
-    achado = _melhor_programa(alvo)
-    if achado == (None, []):
-        sem = " ".join(p for p in alvo.split() if p not in _ENFEITES)
-        if sem and sem != alvo:
-            achado = _melhor_programa(sem)
-    return achado
-
-
-def _melhor_programa(alvo: str) -> tuple[Programa | None, list[str]]:
-    junto = _junto(alvo)
-    if not junto:
-        return None, []
-    notas: list[tuple[float, bool, int, Programa]] = []
-    for programa in _programas():
-        nomes = {_junto(t) for t in programa.nomes}
-        if junto in nomes:
-            nota = 0.0
-        elif junto in {_junto(t) for t in programa.assuntos}:
-            nota = 1.0
-        elif any(re.search(rf"\b{re.escape(alvo)}\b", t) for t in programa.nomes):
-            nota = 2.0
-        elif len(junto) >= 4 and any(junto in t for t in nomes):
-            nota = 3.0
-        else:
-            # nome ouvido errado ("telegran"): só quando é bem parecido
-            igual = max(difflib.SequenceMatcher(None, junto, t).ratio() for t in nomes)
-            if len(junto) < 5 or igual < 0.75:
-                continue
-            nota = 5.0 - igual
-        notas.append((nota, not programa.visivel, len(programa.nome), programa))
-    if not notas:
-        return None, []
-    notas.sort(key=lambda n: (n[0], n[1], n[2], n[3].id))
-    melhor = notas[0]
-    empatados = [n[3].nome for n in notas if n[:2] == melhor[:2]]
-    if melhor[0] >= 1 and len(set(empatados)) > 1:
-        return None, list(dict.fromkeys(empatados))[:6]
-    return melhor[3], []
-
-
-async def _programa_padrao(*consulta: str) -> Programa | None:
-    saida = await rodar(list(consulta), limite_s=5)
-    id_ = saida.texto.strip().removesuffix(".desktop")
-    return next((p for p in _programas() if p.id == id_), None) if id_ and not saida.codigo else None
 
 
 async def _lancar(comando: list[str], nome: str) -> None:
@@ -168,6 +43,16 @@ async def _lancar(comando: list[str], nome: str) -> None:
         raise ErroDeFerramenta(f"Não deu para abrir {nome}.")
 
 
+async def _apareceu(antes: list[Janela], espera_s: float = 5) -> bool:
+    """Só vale dizer que abriu depois de ver uma janela nova."""
+    conhecidas = {j.endereco for j in antes}
+    for _ in range(int(espera_s / 0.2)):
+        if any(j.endereco not in conhecidas for j in await abertas() or ()):
+            return True
+        await asyncio.sleep(0.2)
+    return False
+
+
 async def _abrir_programa(programa: Programa) -> Resultado:
     comando = list(programa.comando)
     if programa.terminal:
@@ -175,8 +60,16 @@ async def _abrir_programa(programa: Programa) -> Resultado:
         if not terminal:
             raise ErroDeFerramenta(f"{programa.nome} precisa de um terminal, e não achei nenhum.")
         comando = [terminal, *([] if Path(terminal).name in ("kitty", "foot") else ["-e"]), *comando]
+    antes = await abertas()
     await _lancar(comando, programa.nome)
-    return Resultado(f"{programa.nome} aberto.")
+    if antes is None:
+        return Resultado(f"Mandei abrir {programa.nome}.")
+    if await _apareceu(antes):
+        return Resultado(f"{programa.nome} aberto.")
+    if antes and (existentes := do_programa(antes, programa)):
+        await focar(existentes[0])
+        return Resultado(f"{programa.nome} já estava aberto. Trouxe para a frente.")
+    return Resultado(f"Mandei abrir {programa.nome}, mas a janela ainda não apareceu.")
 
 
 def _executavel(caminho: Path) -> bool:
@@ -204,25 +97,21 @@ async def _abrir_url(url: str, ctx: Contexto) -> Resultado:
 
 async def _abrir(args: dict[str, Any], ctx: Contexto) -> Resultado:
     alvo = texto(args, "alvo", 2048).strip()
-    apelido = _simples(alvo)
+    apelido = simples(alvo)
     if re.match(r"https?://", alvo, re.I):
         return await _abrir_url(alvo, ctx)
     if re.match(r"[a-z][a-z0-9+.-]*:", alvo, re.I):
         raise ErroDeFerramenta("Só abro endereços http e https.")
-    if apelido in _NAVEGADOR:
-        programa = await _programa_padrao("xdg-settings", "get", "default-web-browser")
-        if not programa:
-            raise ErroDeFerramenta("Não há navegador padrão definido.")
+    if programa := await programa_do_apelido(apelido):
         return await _abrir_programa(programa)
-    if apelido in _PADROES:
-        if programa := await _programa_padrao("xdg-mime", "query", "default", _PADROES[apelido]):
-            return await _abrir_programa(programa)
+    if apelido in _NAVEGADOR:
+        raise ErroDeFerramenta("Não há navegador padrão definido.")
     if apelido == "terminal":
         for nome in (Path(os.environ.get("TERMINAL", "")).name, *_TERMINAIS):
-            if nome and (programa := _procurar_programa(nome)[0]):
+            if nome and (programa := procurar_programa(nome)[0]):
                 return await _abrir_programa(programa)
     if not alvo.startswith(("/", "~")):
-        programa, parecidos = _procurar_programa(alvo)
+        programa, parecidos = procurar_programa(alvo)
         if programa:
             return await _abrir_programa(programa)
         if parecidos:
@@ -257,8 +146,9 @@ def criar(config: dict[str, Any]) -> list[Ferramenta]:
         Ferramenta(
             nome="abrir",
             descricao="Abre na tela um programa, arquivo, pasta ou site. Use quando a pessoa disser "
-                      "\"abre...\". Para o navegador padrão, use \"navegador\".",
-            parametros=objeto({"alvo": {"type": "string", "description": "Nome do programa, caminho ou endereço"}}),
+                      "\"abre...\". Não fecha nada: para fechar, use janela.",
+            parametros=objeto({"alvo": {"type": "string", "description": "O nome que a pessoa disse, como \"Google Chrome\", ou caminho, ou "
+                                                                  "endereço. \"navegador\" só se ela não disser qual"}}),
             executar=_abrir, risco=Risco.REVERSIVEL, grupo="acoes", limite_s=90,
         ),
         Ferramenta(

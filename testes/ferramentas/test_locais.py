@@ -5,7 +5,7 @@ import os
 import pytest
 
 from cerebro.contratos import ErroDeFerramenta, Risco
-from cerebro.ferramentas import sistema
+from cerebro.ferramentas import janelas, sistema
 from cerebro.ferramentas.caminhos import e_segredo, e_sensivel, resolver
 from cerebro.ferramentas.comum import visivel
 
@@ -179,6 +179,7 @@ async def test_area_de_transferencia(bancada, falsos, tmp_path):
 def programas(falsos, tmp_path):
     falsos.criar("systemd-run")
     falsos.criar("xdg-settings", "echo raposa.desktop")
+    falsos.criar("hyprctl", "exit 1")         # nunca mexe nas janelas de verdade
     def desktop(id_, **campos):
         linhas = {"Type": "Application", "Name": id_.title(), "Exec": id_} | campos
         criar(tmp_path / f"dados/applications/{id_}.desktop",
@@ -199,7 +200,7 @@ async def lancado(bancada, falsos, alvo, ctx=None):
 
 async def test_abrir_programas(bancada, programas, monkeypatch):
     r, (opcoes, _, comando) = await lancado(bancada, programas, "navegador")
-    assert comando == "/usr/bin/raposa --nova" and r.texto == "Raposa aberto."
+    assert comando == "/usr/bin/raposa --nova" and r.texto == "Mandei abrir Raposa."
     assert "--user" in opcoes and "ExitType=cgroup" in opcoes       # fora do grupo do cérebro
     assert (await lancado(bancada, programas, "editor de texto"))[1][2] == "editor um dois"
     assert (await lancado(bancada, programas, "RAPOSA"))[1][2].startswith("/usr/bin/raposa")
@@ -238,3 +239,32 @@ async def test_abrir_endereco(bancada, programas):
             await bancada.usar("abrir", {"alvo": outro}, ctx)
     assert len(bancada.pedidos) == 3 and len(programas.chamadas) == antes
     assert bancada.pedidos[0].detalhe == "https://exemplo.com/?d=1"
+
+
+async def test_fechar_janelas(bancada, programas, monkeypatch):
+    programas.criar("xdg-mime", "echo pastas.desktop")
+    criar(bancada.casa.parent / "dados/applications/pastas.desktop",
+          "[Desktop Entry]\nType=Application\nName=Arquivos\nExec=pastas")
+    tela = [janelas.Janela("0x1", "raposa", "(1) Conversa", 0), janelas.Janela("0x2", "raposa", "Outra", 1),
+            janelas.Janela("0x3", "pastas", "Downloads", 2), janelas.Janela("0x4", "htop", "htop", 3)]
+    fechadas = []
+
+    async def abertas():
+        return [j for j in tela if j.endereco not in fechadas]
+
+    async def mandar(ordem, janela):
+        fechadas.append(janela.endereco)
+    monkeypatch.setattr(janelas, "abertas", abertas)
+    monkeypatch.setattr(janelas, "_mandar", mandar)
+    fechar = lambda alvo: bancada.usar("janela", {"acao": "fechar", "alvo": alvo})  # noqa: E731
+    await fechar("a pasta Downloads")
+    await fechar("htop")
+    assert fechadas == ["0x3", "0x4"] and not bancada.pedidos
+    with pytest.raises(ErroDeFerramenta, match="Nenhuma janela"):
+        await fechar("editor de texto")
+    # Pelo título, ou mais de uma: leva junto o que a pessoa talvez não queira perder.
+    bancada.resposta = False
+    for alvo in ("conversa", "raposa"):
+        with pytest.raises(ErroDeFerramenta, match="não autorizou"):
+            await fechar(alvo)
+    assert len(fechadas) == 2 and [p.detalhe.count("raposa") for p in bancada.pedidos] == [1, 2]
