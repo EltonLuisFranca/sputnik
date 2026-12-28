@@ -1,0 +1,16 @@
+# segredos e dados locais
+.env
+*.key
+segredos/
+
+# ambientes e modelos
+.venv/
+__pycache__/
+node_modules/
+target/
+*.onnx
+*.gguf
+modelos/
+
+# audio gravado do usuario
+gravacoes/
