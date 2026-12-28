@@ -1,0 +1,129 @@
+// Tudo o que o card sabe. Muda só por mensagens do cérebro (docs/03-arquitetura.md).
+import QtQuick
+import Quickshell
+
+Scope {
+    id: m
+
+    property string estado: "repouso"
+    property bool mudo: false
+    property var bandas: []
+    property bool voz: false
+    property string parcial: ""
+    property string respostaId: ""
+    property string resposta: ""
+    property var fontes: []
+    property bool respostaPronta: true
+    property var confirmacao: null
+    property string erroTexto: ""
+    property string erroAcao: ""
+    property alias tarefas: listaTarefas
+
+    readonly property var estados: ["repouso", "percebeu", "ouvindo", "pensando", "trabalhando",
+        "respondendo", "confirmar", "erro"]
+
+    signal enviar(var msg)
+
+    ListModel { id: listaTarefas }
+
+    function receberTexto(linha) {
+        let msg;
+        try {
+            msg = JSON.parse(linha);
+        } catch (e) {
+            console.warn("mensagem ilegível ignorada");
+            return;
+        }
+        if (msg && typeof msg === "object")
+            receber(msg);
+    }
+
+    function receber(msg) {
+        switch (msg.t) {
+        case "ola":
+            break;
+        case "estado":
+            if (estados.indexOf(msg.estado) < 0) {
+                console.warn("estado desconhecido:", msg.estado);
+                break;
+            }
+            if (msg.estado === "ouvindo" && estado !== "ouvindo")
+                parcial = "";
+            estado = msg.estado;
+            mudo = !!msg.mudo;
+            break;
+        case "onda":
+            bandas = msg.b || [];
+            voz = !!msg.voz;
+            break;
+        case "parcial":
+            parcial = String(msg.texto || "");
+            break;
+        case "texto":
+            if (msg.id !== respostaId) {
+                respostaId = msg.id;
+                resposta = "";
+                fontes = [];
+            }
+            respostaPronta = false;
+            resposta += String(msg.acrescenta || "");
+            break;
+        case "texto_fim":
+            if (msg.id === respostaId) {
+                fontes = msg.fontes || [];
+                respostaPronta = true;
+            }
+            break;
+        case "tarefa":
+            atualizarTarefa(msg);
+            break;
+        case "confirmar":
+            confirmacao = msg;
+            break;
+        case "confirmar_fim":
+            if (confirmacao && confirmacao.id === msg.id)
+                confirmacao = null;
+            break;
+        case "erro":
+            erroTexto = String(msg.texto || "");
+            erroAcao = String(msg.acao || "");
+            break;
+        default:
+            console.warn("mensagem desconhecida:", msg.t);
+        }
+    }
+
+    function atualizarTarefa(msg) {
+        const dados = {
+            tid: String(msg.id), titulo: String(msg.titulo || ""), situacao: String(msg.situacao || "rodando"),
+            passo: String(msg.passo || ""), progresso: typeof msg.progresso === "number" ? msg.progresso : -1
+        };
+        for (let i = 0; i < listaTarefas.count; i++) {
+            if (listaTarefas.get(i).tid !== dados.tid)
+                continue;
+            if (dados.situacao === "removida")
+                listaTarefas.remove(i);
+            else
+                listaTarefas.set(i, dados);
+            return;
+        }
+        if (dados.situacao !== "removida")
+            listaTarefas.append(dados);
+    }
+
+    function alternarMudo() { enviar({ t: "mudo", ligado: !mudo }); }
+
+    function responder(id, ok) {
+        if (!confirmacao || confirmacao.id !== id)
+            return;
+        confirmacao = null;   // vale uma única vez
+        enviar({ t: "resposta", id: id, ok: ok });
+    }
+
+    // Comandos vindos do modelo não podem esconder nada: controles, espaços especiais e marcas
+    // de direção aparecem escritos.
+    function visivel(s) {
+        return String(s).replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u00a0\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|\udb40[\udc00-\udfff]/g,
+            c => "⟨U+" + c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0") + "⟩").replace(/\n/g, "⏎\n");
+    }
+}

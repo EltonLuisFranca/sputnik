@@ -1,0 +1,636 @@
+// A pílula: forma, posição, arraste e o conteúdo de cada estado.
+import QtQuick
+import QtQuick.Controls.Basic
+
+Rectangle {
+    id: card
+
+    required property var modelo
+    property color destaque: "#4cc2ff"
+    property bool reduzir: false
+    property real areaL: 0
+    property real areaA: 0
+    property string nomeMonitor: ""
+    property var guardada: null
+    property bool variosMonitores: false
+
+    signal solto(real cx, real cy, bool embaixo)
+    signal soltoFora(real x, real y)
+    signal outroMonitor()
+
+    readonly property color perigo: "#ff453a"
+    readonly property color apagado: Qt.rgba(1, 1, 1, 0.55)
+    readonly property string fonte: "Inter"
+
+    // ── o que mostrar ──
+    property bool aberto: false
+    readonly property string estado: modelo.estado
+    readonly property string vista: {
+        if (estado === "confirmar" && modelo.confirmacao)
+            return "confirmar";
+        if (estado === "ouvindo" || estado === "erro")
+            return estado;
+        if (aberto || estado === "respondendo")
+            return "painel";
+        if (estado === "pensando" || estado === "trabalhando" || estado === "percebeu")
+            return estado;
+        return modelo.mudo ? "mudo" : "repouso";
+    }
+    onEstadoChanged: if (estado === "respondendo") aberto = true
+
+    // ── tamanho ──
+    readonly property var alvo: {
+        switch (vista) {
+        case "percebeu": return [150, 34];
+        case "ouvindo": return [300, modelo.parcial ? 78 : 56];
+        case "pensando": return [180, 40];
+        case "trabalhando": return [Math.max(200, 60 + Math.min(6, modelo.tarefas.count) * 26), 40];
+        case "painel": return [420, Math.min(480, painel.alturaIdeal)];
+        case "confirmar": return [420, Math.min(480, confirmar.alturaIdeal)];
+        case "erro": return [340, 72];
+        }
+        return [120, 34];
+    }
+    width: Math.min(alvo[0], areaL - 2 * folga)
+    height: Math.min(alvo[1], areaA - 2 * folga)
+    readonly property bool compacta: ["painel", "confirmar"].indexOf(vista) < 0
+    radius: Math.min(28, height / 2)
+
+    component Mola: NumberAnimation {
+        duration: card.reduzir ? 90 : 340
+        easing.type: card.reduzir ? Easing.OutQuad : Easing.OutBack
+        easing.overshoot: 0.7
+    }
+    Behavior on width { enabled: card.pronto; Mola {} }
+    Behavior on height { enabled: card.pronto; Mola {} }
+
+    // ── posição ──
+    // Guardada como o centro da pílula em repouso. "embaixo" diz para que lado o card cresce.
+    readonly property int folga: 8
+    readonly property int encosta: 24
+    property bool pronto: false
+    property bool arrastando: false
+    property real cx: 0
+    property real cy: 0
+    property bool embaixo: false
+
+    function dentro(v, tamanho, area) { return Math.max(0, Math.min(v, area - tamanho)); }
+    x: dentro(cx - width / 2, width, areaL)
+    y: dentro(embaixo ? cy + 17 - height : cy - 17, height, areaA)
+    Behavior on cx { enabled: card.pronto && !card.arrastando; Mola {} }
+    Behavior on cy { enabled: card.pronto && !card.arrastando; Mola {} }
+
+    function posicionar() {
+        if (areaL <= 0 || areaA <= 0 || !nomeMonitor)
+            return;
+        pronto = false;
+        const g = guardada;
+        embaixo = g ? !!g.embaixo : false;
+        cx = Math.max(60 + folga, Math.min(g ? g.cx : areaL / 2, areaL - 60 - folga));
+        cy = Math.max(17 + folga, Math.min(g ? g.cy : 57, areaA - 17 - folga));
+        Qt.callLater(() => card.pronto = true);
+    }
+    onAreaLChanged: posicionar()
+    onAreaAChanged: posicionar()
+    onNomeMonitorChanged: posicionar()
+    Component.onCompleted: posicionar()
+
+    // Depois de soltar: encosta na borda se estiver perto e guarda a posição.
+    function assentar() {
+        let nx = x, ny = y;
+        if (nx < encosta) nx = folga;
+        else if (nx + width > areaL - encosta) nx = areaL - width - folga;
+        if (ny < encosta) ny = folga;
+        else if (ny + height > areaA - encosta) ny = areaA - height - folga;
+        const baixo = ny + height / 2 > areaA / 2;
+        // troca o lado de crescimento sem mover o card
+        const atualY = y;
+        embaixo = baixo;
+        cy = baixo ? atualY + height - 17 : atualY + 17;
+        arrastando = false;
+        // perto da borda, a pílula em repouso também encosta nela
+        cx = nx <= folga ? folga + 60 : nx + width >= areaL - folga ? areaL - folga - 60 : nx + width / 2;
+        cy = baixo ? ny + height - 17 : ny + 17;
+        solto(cx, cy, baixo);
+    }
+
+    // ── teclado: só com o campo aberto ou numa confirmação ──
+    property bool pedindoTeclado: false
+    readonly property bool querTeclado: vista === "painel" || vista === "confirmar"
+    function abrirCampo() {
+        aberto = true;
+        if (vista !== "painel")
+            return;
+        pedindoTeclado = true;
+        campo.forceActiveFocus();
+        soltarTeclado.restart();
+    }
+    Timer { id: soltarTeclado; interval: 150; onTriggered: card.pedindoTeclado = false }
+
+    function escapar() {
+        if (vista === "confirmar")
+            modelo.responder(modelo.confirmacao.id, false);
+        else
+            fechar();
+    }
+    function fechar() {
+        aberto = false;
+        if (estado === "respondendo")
+            modelo.enviar({ t: "fechar" });
+    }
+
+    // ── aparência ──
+    color: "black"
+    border { width: 1; color: Qt.rgba(1, 1, 1, 0.14) }
+    clip: true
+
+    // Relógio único das animações contínuas. Lento de propósito: a superfície tem o tamanho da tela.
+    property real tempo: 0
+    readonly property bool girando: modelo.tarefas.count > 0 && ["trabalhando", "painel"].indexOf(vista) >= 0
+    Timer {
+        readonly property bool rapido: card.vista === "pensando" || card.girando
+        interval: rapido ? 33 : 100
+        repeat: true
+        running: card.visible && !card.reduzir && (rapido || card.vista === "repouso")
+        onTriggered: card.tempo += interval / 1000
+    }
+
+    // ── arrastar e clicar ──
+    MouseArea {
+        id: pega
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+        property point inicio
+        property point pegada
+        cursorShape: card.arrastando ? Qt.ClosedHandCursor : Qt.ArrowCursor
+
+        onPressed: e => {
+            inicio = mapToItem(card.parent, e.x, e.y);
+            pegada = Qt.point(inicio.x - card.x, inicio.y - card.y);
+        }
+        onPositionChanged: e => {
+            if (!(pressedButtons & Qt.LeftButton))
+                return;
+            const p = mapToItem(card.parent, e.x, e.y);
+            if (!card.arrastando) {
+                if (Math.hypot(p.x - inicio.x, p.y - inicio.y) < 6)
+                    return;
+                card.arrastando = true;
+            }
+            card.cx = card.dentro(p.x - pegada.x, card.width, card.areaL) + card.width / 2;
+            const ny = card.dentro(p.y - pegada.y, card.height, card.areaA);
+            card.cy = card.embaixo ? ny + card.height - 17 : ny + 17;
+        }
+        onReleased: e => {
+            if (e.button === Qt.MiddleButton) {
+                card.modelo.alternarMudo();
+                return;
+            }
+            if (!card.arrastando) {
+                card.clicado();
+                return;
+            }
+            const p = mapToItem(card.parent, e.x, e.y);
+            if (p.x < 0 || p.y < 0 || p.x >= card.areaL || p.y >= card.areaA)
+                card.soltoFora(p.x, p.y);
+            else
+                card.assentar();
+            card.arrastando = false;
+        }
+        onCanceled: if (card.arrastando) card.assentar()
+    }
+
+    function clicado() {
+        if (vista === "confirmar" || vista === "ouvindo")
+            return;
+        if (vista === "painel")
+            fechar();
+        else
+            aberto = true;
+    }
+
+    // ── repouso ──
+    Vista {
+        ativa: card.vista === "repouso"
+        reduzir: card.reduzir
+        Rectangle {
+            anchors.centerIn: parent
+            width: 8; height: 8; radius: 4
+            color: card.destaque
+            opacity: card.reduzir ? 0.8 : 0.6 + 0.35 * Math.sin(card.tempo * 1.6)
+        }
+    }
+
+    // ── mudo ──
+    Vista {
+        ativa: card.vista === "mudo"
+        reduzir: card.reduzir
+        Microfone { anchors.centerIn: parent; cortado: true; cor: card.apagado }
+    }
+
+    // ── percebeu voz: onda discreta ──
+    Vista {
+        ativa: card.vista === "percebeu"
+        reduzir: card.reduzir
+        Onda {
+            anchors.centerIn: parent
+            height: 18
+            faixas: 8
+            cor: card.apagado
+            alvo: card.modelo.bandas
+            ativa: card.vista === "percebeu" && card.modelo.voz
+        }
+    }
+
+    // ── ouvindo ──
+    Vista {
+        ativa: card.vista === "ouvindo"
+        reduzir: card.reduzir
+        Onda {
+            anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 10 }
+            height: 36
+            cor: card.destaque
+            alvo: card.modelo.bandas
+            ativa: card.vista === "ouvindo" && card.modelo.voz
+        }
+        Text {
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 20; bottomMargin: 10 }
+            text: card.modelo.parcial
+            textFormat: Text.PlainText
+            elide: Text.ElideLeft
+            horizontalAlignment: Text.AlignHCenter
+            color: "white"
+            font { family: card.fonte; pixelSize: 13 }
+        }
+    }
+
+    // ── pensando: brilho percorrendo a pílula ──
+    Vista {
+        ativa: card.vista === "pensando"
+        reduzir: card.reduzir
+        Item {
+            anchors.centerIn: parent
+            width: parent.width - 48
+            height: 4
+            Rectangle { anchors.fill: parent; radius: 2; color: Qt.rgba(1, 1, 1, 0.12) }
+            Item {
+                anchors.fill: parent
+                clip: true
+                Rectangle {
+                    width: 70; height: 4
+                    x: card.reduzir ? (parent.width - width) / 2
+                        : -width + (parent.width + width) * (0.5 - 0.5 * Math.cos(card.tempo * 2.4))
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: "transparent" }
+                        GradientStop { position: 0.5; color: card.destaque }
+                        GradientStop { position: 1; color: "transparent" }
+                    }
+                }
+            }
+        }
+    }
+
+    component Bolinhas: Row {
+        id: fila
+        property real tamanho: 18
+        signal escolhida(string tid)
+        spacing: 8
+        Repeater {
+            model: card.modelo.tarefas
+            Bolinha {
+                required property var model
+                width: fila.tamanho; height: fila.tamanho
+                situacao: model.situacao
+                progresso: model.progresso
+                giro: card.tempo * 260 % 360
+                cor: card.destaque
+                onClicada: fila.escolhida(model.tid)
+            }
+        }
+    }
+
+    // ── trabalhando ──
+    Vista {
+        ativa: card.vista === "trabalhando"
+        reduzir: card.reduzir
+        Bolinhas {
+            anchors.centerIn: parent
+            onEscolhida: tid => { painel.tarefaAberta = tid; card.aberto = true; }
+        }
+    }
+
+    // ── erro ──
+    Vista {
+        ativa: card.vista === "erro"
+        reduzir: card.reduzir
+        Rectangle {
+            id: pontoErro
+            anchors { left: parent.left; leftMargin: 22; verticalCenter: parent.verticalCenter }
+            width: 8; height: 8; radius: 4
+            color: card.perigo
+        }
+        Text {
+            anchors { left: pontoErro.right; leftMargin: 12; right: botaoErro.visible ? botaoErro.left : parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+            text: card.modelo.erroTexto
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            color: "white"
+            font { family: card.fonte; pixelSize: 13 }
+        }
+        Botao {
+            id: botaoErro
+            anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
+            visible: card.modelo.erroAcao !== ""
+            texto: card.modelo.erroAcao
+            onClicado: card.modelo.enviar({ t: "acao_erro" })
+        }
+    }
+
+    // ── painel: resposta, tarefas e campo de texto ──
+    Vista {
+        id: painel
+        property string tarefaAberta: ""
+        readonly property real alturaIdeal: 20 + topo.height + corpo.anchors.topMargin + corpo.contentHeight
+            + (corpo.contentHeight > 0 ? 14 : 0) + caixa.height + 16
+        ativa: card.vista === "painel"
+        reduzir: card.reduzir
+        // Largura fixa: o texto não pode se reorganizar enquanto a forma cresce.
+        anchors.fill: undefined
+        width: 420
+        height: card.height
+
+        Item {
+            id: topo
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 16; topMargin: 14 }
+            height: 26
+            Bolinhas {
+                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                onEscolhida: tid => painel.tarefaAberta = painel.tarefaAberta === tid ? "" : tid
+            }
+            Row {
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                spacing: 8
+                Botao {
+                    visible: card.variosMonitores
+                    implicitHeight: 26
+                    texto: "Outro monitor"
+                    onClicado: card.outroMonitor()
+                }
+                Rectangle {
+                    width: 26; height: 26; radius: 13
+                    color: card.modelo.mudo ? Qt.alpha(card.perigo, 0.3) : Qt.rgba(1, 1, 1, 0.12)
+                    Microfone { anchors.centerIn: parent; cortado: card.modelo.mudo }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: card.modelo.alternarMudo() }
+                }
+            }
+        }
+
+        Flickable {
+            id: corpo
+            anchors { left: parent.left; right: parent.right; top: topo.bottom; bottom: caixa.top; margins: 20; topMargin: 12; bottomMargin: 14 }
+            contentHeight: coluna.height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            property bool noFim: true
+            onMovementEnded: noFim = atYEnd
+            onContentHeightChanged: if (noFim && contentHeight > height) contentY = contentHeight - height
+            onHeightChanged: if (noFim) contentY = Math.max(0, contentHeight - height)
+            ScrollBar.vertical: ScrollBar { policy: corpo.contentHeight > corpo.height + 1 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+
+            Column {
+                id: coluna
+                width: corpo.width
+                spacing: 12
+
+                Repeater {
+                    model: card.modelo.tarefas
+                    Item {
+                        id: linha
+                        required property var model
+                        visible: model.tid === painel.tarefaAberta
+                        width: coluna.width
+                        height: 40
+                        Column {
+                            anchors { left: parent.left; right: cancelar.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                            Text {
+                                width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
+                                text: linha.model.titulo; color: "white"
+                                font { family: card.fonte; pixelSize: 14; weight: Font.DemiBold }
+                            }
+                            Text {
+                                width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText
+                                text: linha.model.passo; color: card.apagado
+                                font { family: card.fonte; pixelSize: 12 }
+                            }
+                        }
+                        Botao {
+                            id: cancelar
+                            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                            visible: linha.model.situacao === "rodando"
+                            texto: "Cancelar"
+                            onClicado: card.modelo.enviar({ t: "cancelar", id: linha.model.tid })
+                        }
+                    }
+                }
+
+                Text {
+                    width: parent.width
+                    visible: text !== ""
+                    text: card.modelo.resposta
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: "white"
+                    lineHeight: 1.25
+                    font { family: card.fonte; pixelSize: 15 }
+                }
+
+                Repeater {
+                    model: card.modelo.fontes
+                    Text {
+                        id: fonteItem
+                        required property var modelData
+                        width: coluna.width
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        text: "↗ " + (modelData.titulo || modelData.url)
+                        color: card.destaque
+                        font { family: card.fonte; pixelSize: 12; underline: areaFonte.containsMouse }
+                        MouseArea {
+                            id: areaFonte
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: if (/^https?:\/\//.test(fonteItem.modelData.url)) Qt.openUrlExternally(fonteItem.modelData.url)
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            id: caixa
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 14 }
+            height: 38
+            radius: 19
+            color: Qt.rgba(1, 1, 1, 0.09)
+            border { width: 1; color: campo.activeFocus ? Qt.alpha(card.destaque, 0.6) : "transparent" }
+            TextInput {
+                id: campo
+                anchors { fill: parent; leftMargin: 16; rightMargin: 16 }
+                verticalAlignment: TextInput.AlignVCenter
+                clip: true
+                color: "white"
+                selectionColor: card.destaque
+                selectByMouse: true
+                font { family: card.fonte; pixelSize: 14 }
+                onAccepted: {
+                    const t = text.trim();
+                    if (!t)
+                        return;
+                    card.modelo.enviar({ t: "pedido", texto: t });
+                    text = "";
+                }
+                Keys.onEscapePressed: card.escapar()
+            }
+            Text {
+                anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
+                visible: campo.text === ""
+                text: "Pergunte ou peça algo"
+                color: card.apagado
+                font { family: card.fonte; pixelSize: 14 }
+            }
+        }
+    }
+
+    // ── confirmação ──
+    Vista {
+        id: confirmar
+        // Guarda o conteúdo para a animação de saída não mostrar um card vazio.
+        property var c: null
+        property bool armado: false
+        property int resta: 0
+        readonly property var pendente: card.modelo.confirmacao
+        readonly property real alturaIdeal: 22 + titulo.height + 12 + Math.min(260, comando.height + 24) + 16 + 32 + 18
+        onPendenteChanged: {
+            armado = false;
+            if (!pendente)
+                return;
+            c = pendente;
+            resta = pendente.expira_s || 60;
+        }
+        onAtivaChanged: {
+            armado = false;
+            if (ativa) {
+                armar.restart();
+                confirmar.forceActiveFocus();
+            }
+        }
+        ativa: card.vista === "confirmar"
+        reduzir: card.reduzir
+        anchors.fill: undefined
+        width: 420
+        height: card.height
+        focus: ativa
+        Keys.onEscapePressed: card.escapar()
+
+        // Um clique que já estava a caminho não confirma nada.
+        Timer { id: armar; interval: 500; onTriggered: confirmar.armado = true }
+        Connections {
+            target: card.modelo
+            function onConfirmacaoChanged() { if (confirmar.ativa && card.modelo.confirmacao) armar.restart(); }
+        }
+        Timer {
+            interval: 1000; repeat: true
+            running: confirmar.pendente !== null
+            onTriggered: {
+                confirmar.resta -= 1;
+                if (confirmar.resta <= 0)
+                    card.modelo.responder(confirmar.pendente.id, false);
+            }
+        }
+
+        Text {
+            id: titulo
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 22 }
+            text: confirmar.c ? confirmar.c.resumo : ""
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
+            color: "white"
+            font { family: card.fonte; pixelSize: 16; weight: Font.DemiBold }
+        }
+        Rectangle {
+            id: molduraComando
+            anchors { left: parent.left; right: parent.right; top: titulo.bottom; bottom: rodape.top; margins: 18; topMargin: 12; bottomMargin: 16 }
+            radius: 12
+            color: Qt.rgba(1, 1, 1, 0.08)
+            Flickable {
+                id: rolagem
+                anchors { fill: parent; margins: 12 }
+                contentHeight: comando.height
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: rolagem.contentHeight > rolagem.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+                Text {
+                    id: comando
+                    width: 360
+                    text: confirmar.c ? card.modelo.visivel(confirmar.c.detalhe) : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAnywhere
+                    color: "white"
+                    font { family: "monospace"; pixelSize: 13 }
+                }
+            }
+        }
+        Item {
+            id: rodape
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 18 }
+            height: 32
+            Text {
+                anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
+                readonly property bool root: !!confirmar.c && confirmar.c.risco === "root"
+                text: (root ? "Como root · " : "") + confirmar.resta + " s"
+                color: root ? card.perigo : card.apagado
+                font { family: card.fonte; pixelSize: 12 }
+            }
+            Row {
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                spacing: 8
+                Botao {
+                    texto: "Cancelar"
+                    onClicado: if (confirmar.pendente) card.modelo.responder(confirmar.pendente.id, false)
+                }
+                Botao {
+                    texto: "Confirmar"
+                    enabled: confirmar.armado
+                    fundo: confirmar.c && confirmar.c.risco === "root" ? card.perigo : card.destaque
+                    corTexto: confirmar.c && confirmar.c.risco === "root" ? "white" : "black"
+                    onClicado: if (confirmar.pendente) card.modelo.responder(confirmar.pendente.id, true)
+                }
+            }
+        }
+    }
+
+    // Em estados expandidos as tarefas continuam à vista, menores.
+    Bolinhas {
+        x: parent.width - width - 18
+        y: card.vista === "erro" ? parent.height - height - 5 : 8
+        tamanho: 12
+        spacing: 4
+        visible: ["ouvindo", "erro", "confirmar"].indexOf(card.vista) >= 0
+        onEscolhida: tid => { painel.tarefaAberta = tid; }
+    }
+
+    // O microfone cortado fica à vista em qualquer estado compacto.
+    Microfone {
+        anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
+        width: 14; height: 14
+        visible: card.modelo.mudo && ["trabalhando", "pensando"].indexOf(card.vista) >= 0
+        cortado: true
+        cor: card.apagado
+    }
+}

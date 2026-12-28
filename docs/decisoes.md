@@ -36,7 +36,10 @@ Situação: perguntas respondidas pelo usuário em 28/12/2026 (fase 0).
 | Detector de voz | Silero VAD em ONNX, CPU | trecho já testado em `04` |
 | Ativação | `livekit-wakeword`: "hey jarvis" provisório, depois "Sputnik" | não trava o projeto |
 | Fala | Piper, em CPU | rápido e já testado |
-| Modelo | candidatos: `qwen3.5:9b`, `gemma4:12b-it-qat`, `gemma4:e4b-it-qat` | cabem em 12 GB com contexto e transcrição, a confirmar. Decide a bateria de `07` |
+| Modelo | começar pelo modelo sem restrições que o usuário já tem (`qwen3-vl-abliterated`, 8B), a pedido dele. Candidatos para comparar: `qwen3.5:9b`, `gemma4:12b-it-qat` | se ele não passar na bateria de `07`, mostrar os números antes de trocar |
+| Tarefas complexas | delegadas ao Claude Code (`docs/modulos.md`) | pedido do usuário |
+| Serviços próprios do usuário | cliente MCP genérico, configurado só na máquina | pedido do usuário. Nada de endereço ou chave no repositório |
+| Dependências | `uv` num ambiente próprio em `~/.local/share/sputnik/`, `.venv` no projeto | nada instalado no Python do sistema |
 | Root | programa pequeno por `pkexec`, com ação própria no polkit | nenhum serviço root ligado o tempo todo |
 | Início automático | serviços do usuário no systemd, ligados à sessão gráfica, com limite de reinícios | a sessão já ativa `graphical-session.target` |
 
@@ -51,4 +54,4 @@ Situação: perguntas respondidas pelo usuário em 28/12/2026 (fase 0).
 
 ## Mudanças no sistema
 
-Nenhuma até agora.
+Nenhum pacote do sistema instalado. Criadas só pastas do próprio projeto em `~/.local/share/sputnik/` e `~/.local/state/sputnik/`.
