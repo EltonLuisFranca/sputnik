@@ -54,6 +54,7 @@ class Contexto:
     confirmar: Callable[[PedidoConfirmacao], Awaitable[bool]]
     informar: Callable[[str, float | None], None]    # passo atual, progresso de 0 a 1 ou None
     urls_do_usuario: frozenset[str] = frozenset()    # endereços que a própria pessoa escreveu
+    mostrar: Callable[[dict[str, Any]], None] = field(default=lambda msg: None)    # mensagem ao card
 
 
 @dataclass(frozen=True)

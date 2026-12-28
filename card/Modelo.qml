@@ -18,6 +18,9 @@ Scope {
     property string erroTexto: ""
     property string erroAcao: ""
     property alias tarefas: listaTarefas
+    property alias relogios: listaRelogios
+    property var volume: null           // último ajuste: {de, para, mudo}
+    signal volumeMudou()
     property bool falando: false        // o assistente está falando
     property bool ligado: true          // há cérebro do outro lado
 
@@ -27,6 +30,7 @@ Scope {
     signal enviar(var msg)
 
     ListModel { id: listaTarefas }
+    ListModel { id: listaRelogios }
 
     function receberTexto(linha) {
         let msg;
@@ -44,6 +48,7 @@ Scope {
         switch (msg.t) {
         case "ola":   // o cérebro vai mandar tudo de novo: esquece o que havia
             listaTarefas.clear();
+            listaRelogios.clear();
             respostaId = resposta = parcial = erroTexto = erroAcao = "";
             fontes = [];
             bandas = [];
@@ -52,6 +57,13 @@ Scope {
             break;
         case "fala":
             falando = !!msg.ligado;
+            break;
+        case "volume":
+            volume = { de: limitar(msg.de), para: limitar(msg.para), mudo: !!msg.mudo };
+            volumeMudou();
+            break;
+        case "relogio":
+            atualizarRelogio(msg);
             break;
         case "feito":   // recibo para o terminal
             break;
@@ -104,6 +116,32 @@ Scope {
         default:
             console.warn("mensagem desconhecida:", msg.t);
         }
+    }
+
+    function limitar(v) { return Math.max(0, Math.min(100, Number(v) || 0)); }
+
+    // O cérebro manda a hora de início; quem conta na tela é o card.
+    function decorrido(r, agora) {
+        return r.situacao === "rodando" ? Math.max(0, agora / 1000 - r.inicio) : r.decorrido;
+    }
+
+    function atualizarRelogio(msg) {
+        const dados = {
+            rid: String(msg.id), nome: String(msg.nome || "Timer"), situacao: String(msg.situacao),
+            inicio: Number(msg.inicio) || 0, duracao: Number(msg.duracao) || 0, decorrido: Number(msg.decorrido) || 0
+        };
+        const vivo = dados.situacao === "rodando" || dados.situacao === "pausado";
+        for (let i = 0; i < listaRelogios.count; i++) {
+            if (listaRelogios.get(i).rid !== dados.rid)
+                continue;
+            if (vivo)
+                listaRelogios.set(i, dados);
+            else
+                listaRelogios.remove(i);
+            return;
+        }
+        if (vivo)
+            listaRelogios.append(dados);
     }
 
     function atualizarTarefa(msg) {

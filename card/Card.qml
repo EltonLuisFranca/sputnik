@@ -20,6 +20,7 @@ Rectangle {
     signal outroMonitor()
 
     readonly property color perigo: "#ff453a"
+    readonly property color corRelogio: "#63e6be"
     readonly property color apagado: Qt.rgba(1, 1, 1, 0.55)
     readonly property string fonte: "Inter"
 
@@ -31,10 +32,14 @@ Rectangle {
             return "confirmar";
         if (estado === "ouvindo" || estado === "erro")
             return estado;
+        if (mostrandoVolume)
+            return "volume";
         if (aberto || estado === "respondendo")
             return "painel";
         if (estado === "pensando" || estado === "trabalhando" || estado === "percebeu")
             return estado;
+        if (modelo.relogios.count > 0)
+            return "relogio";
         return modelo.mudo ? "mudo" : "repouso";
     }
 
@@ -48,6 +53,8 @@ Rectangle {
         case "painel": return [420, Math.min(480, painel.alturaIdeal)];
         case "confirmar": return [420, Math.min(480, confirmar.alturaIdeal)];
         case "erro": return [340, 72];
+        case "volume": return [280, 44];
+        case "relogio": return [Math.min(320, Math.max(220, nomeRelogio.implicitWidth + horaRelogio.implicitWidth + 96)), 44];
         }
         return [120, 34];
     }
@@ -63,6 +70,60 @@ Rectangle {
     }
     Behavior on width { enabled: card.pronto; Mola {} }
     Behavior on height { enabled: card.pronto; Mola {} }
+
+    // ── volume: aparece por um instante, até por cima do painel ──
+    property bool mostrandoVolume: false
+    property real volumeNaTela: 0
+    Connections {
+        target: card.modelo
+        function onVolumeMudou() {
+            if (card.comTeclado)   // está escrevendo: não troca o painel debaixo dos dedos
+                return;
+            subir.stop();
+            if (!card.mostrandoVolume)
+                card.volumeNaTela = card.modelo.volume.de;
+            subir.to = card.modelo.volume.para;
+            subir.start();
+            card.mostrandoVolume = true;
+            sumirVolume.restart();
+        }
+    }
+    SequentialAnimation {
+        id: subir
+        property real to: 0
+        PauseAnimation { duration: 260 }   // espera a forma abrir, para a barra ser vista andando
+        NumberAnimation { target: card; property: "volumeNaTela"; to: subir.to; duration: 550; easing.type: Easing.OutCubic }
+    }
+    Timer { id: sumirVolume; interval: 2200; onTriggered: card.mostrandoVolume = false }
+
+    // ── relógio ──
+    property real agora: Date.now()
+    Timer {
+        interval: 100
+        repeat: true
+        triggeredOnStart: true
+        running: card.modelo.relogios.count > 0 && (card.vista === "relogio" || card.vista === "painel")
+        onTriggered: card.agora = Date.now()
+    }
+    // Na pílula cabe um: a contagem regressiva que acaba antes, ou o mais recente.
+    readonly property var relogio: {
+        let melhor = null;
+        for (let i = 0; i < modelo.relogios.count; i++) {
+            const r = modelo.relogios.get(i);
+            if (!melhor || (r.duracao > 0 && (melhor.duracao === 0 || r.inicio + r.duracao < melhor.inicio + melhor.duracao))
+                    || (r.duracao === 0 && melhor.duracao === 0))
+                melhor = r;
+        }
+        return melhor;
+    }
+    function hora(r) {
+        if (!r)
+            return "";
+        const d = modelo.decorrido(r, agora);
+        const s = r.duracao > 0 ? Math.max(0, Math.ceil(r.duracao - d)) : Math.floor(d);
+        const dois = n => String(n).padStart(2, "0");
+        return (s >= 3600 ? Math.floor(s / 3600) + ":" : "") + dois(Math.floor(s % 3600 / 60)) + ":" + dois(s % 60);
+    }
 
     // ── posição ──
     // Guardada como o centro da pílula em repouso. "embaixo" diz para que lado o card cresce.
@@ -132,6 +193,7 @@ Rectangle {
         }
     }
     function abrirCampo() {
+        mostrandoVolume = false;
         aberto = true;
         pegarTeclado();
     }
@@ -247,6 +309,70 @@ Rectangle {
         ativa: card.vista === "mudo"
         reduzir: card.reduzir
         Microfone { anchors.centerIn: parent; cortado: true; cor: card.apagado }
+    }
+
+    // ── volume ──
+    Vista {
+        ativa: card.vista === "volume"
+        reduzir: card.reduzir
+        readonly property bool semSom: !!card.modelo.volume && card.modelo.volume.mudo
+        AltoFalante {
+            id: iconeVolume
+            anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
+            nivel: card.volumeNaTela / 100
+            mudo: parent.semSom
+        }
+        Rectangle {
+            anchors { left: iconeVolume.right; leftMargin: 14; right: textoVolume.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+            height: 7; radius: 3.5
+            color: Qt.rgba(1, 1, 1, 0.16)
+            Rectangle {
+                width: Math.max(height, parent.width * card.volumeNaTela / 100)
+                height: parent.height; radius: parent.radius
+                color: parent.parent.semSom ? card.apagado : "white"
+            }
+        }
+        Text {
+            id: textoVolume
+            anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
+            width: 42
+            horizontalAlignment: Text.AlignRight
+            text: parent.semSom ? "mudo" : Math.round(card.volumeNaTela) + "%"
+            color: "white"
+            font { family: card.fonte; pixelSize: 14; weight: Font.DemiBold; features: { "tnum": 1 } }
+        }
+    }
+
+    // ── relógio ──
+    Vista {
+        ativa: card.vista === "relogio"
+        reduzir: card.reduzir
+        Relogio {
+            id: mostrador
+            anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
+            width: 22; height: 22
+            cor: card.corRelogio
+            decorrido: card.relogio ? card.modelo.decorrido(card.relogio, card.agora) : 0
+            duracao: card.relogio ? card.relogio.duracao : 0
+            pausado: !!card.relogio && card.relogio.situacao === "pausado"
+        }
+        Text {
+            id: nomeRelogio
+            anchors { left: mostrador.right; leftMargin: 12; right: horaRelogio.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+            text: card.relogio ? card.relogio.nome + (card.modelo.relogios.count > 1 ? "  +" + (card.modelo.relogios.count - 1) : "") : ""
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: "white"
+            font { family: card.fonte; pixelSize: 14; weight: Font.DemiBold }
+        }
+        Text {
+            id: horaRelogio
+            anchors { right: parent.right; rightMargin: 18; verticalCenter: parent.verticalCenter }
+            text: card.hora(card.relogio)
+            color: card.corRelogio
+            opacity: mostrador.pausado ? 0.5 : 1
+            font { family: card.fonte; pixelSize: 15; weight: Font.Bold; features: { "tnum": 1 } }
+        }
     }
 
     // ── percebeu voz: onda discreta ──
@@ -441,6 +567,48 @@ Rectangle {
                 id: coluna
                 width: corpo.width
                 spacing: 12
+
+                Repeater {
+                    model: card.modelo.relogios
+                    Item {
+                        id: contagem
+                        required property var model
+                        readonly property bool pausado: model.situacao === "pausado"
+                        width: coluna.width
+                        height: 34
+                        Relogio {
+                            id: mostradorLinha
+                            anchors.verticalCenter: parent.verticalCenter
+                            cor: card.corRelogio
+                            decorrido: card.modelo.decorrido(contagem.model, card.agora)
+                            duracao: contagem.model.duracao
+                            pausado: contagem.pausado
+                        }
+                        Text {
+                            anchors { left: mostradorLinha.right; leftMargin: 10; right: botoesContagem.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                            text: card.hora(contagem.model) + "  " + contagem.model.nome
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: "white"
+                            font { family: card.fonte; pixelSize: 14; weight: Font.DemiBold; features: { "tnum": 1 } }
+                        }
+                        Row {
+                            id: botoesContagem
+                            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                            spacing: 6
+                            Botao {
+                                implicitHeight: 28
+                                texto: contagem.pausado ? "Continuar" : "Pausar"
+                                onClicado: card.modelo.enviar({ t: "relogio", id: contagem.model.rid, acao: contagem.pausado ? "continuar" : "pausar" })
+                            }
+                            Botao {
+                                implicitHeight: 28
+                                texto: "Parar"
+                                onClicado: card.modelo.enviar({ t: "relogio", id: contagem.model.rid, acao: "parar" })
+                            }
+                        }
+                    }
+                }
 
                 Repeater {
                     model: card.modelo.tarefas

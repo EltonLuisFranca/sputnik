@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import configparser
+import difflib
 import os
 import re
 import shlex
@@ -46,6 +47,7 @@ class Programa:
     terminal: bool
     nomes: frozenset[str]       # nome, identificador e executável
     assuntos: frozenset[str]    # categoria e palavras-chave
+    visivel: bool = True        # aparece no menu de programas
 
 
 def _simples(nome: str) -> str:
@@ -55,7 +57,7 @@ def _simples(nome: str) -> str:
 
 def _pastas_de_programas() -> list[Path]:
     dados = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
-    outras = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    outras = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share:/var/lib/flatpak/exports/share"
     return [Path(p) / "applications" for p in [dados, *outras.split(":")] if p]
 
 
@@ -80,7 +82,8 @@ def _ler_desktop(arquivo: Path, id_: str) -> Programa | None:
         for chave in ("GenericName[pt_BR]", "GenericName", "Keywords[pt_BR]", "Keywords"):
             assuntos += dados.get(chave, "").split(";")
     limpar = lambda termos: frozenset(_simples(t) for t in termos if t.strip())  # noqa: E731
-    return Programa(id_, nome, tuple(comando), dados.get("Terminal") == "true", limpar(nomes), limpar(assuntos))
+    return Programa(id_, nome, tuple(comando), dados.get("Terminal") == "true", limpar(nomes), limpar(assuntos),
+                    dados.get("NoDisplay") != "true")
 
 
 def _programas() -> Iterator[Programa]:
@@ -94,30 +97,56 @@ def _programas() -> Iterator[Programa]:
                     yield programa
 
 
+# Palavras que a pessoa fala em volta do nome: "o Zen", "navegador Zen", "programa Steam".
+_ENFEITES = {"o", "a", "os", "as", "meu", "minha", "app", "aplicativo", "programa", "navegador", "editor"}
+
+
+def _junto(nome: str) -> str:
+    """Só letras e números: "VS Code", "vs-code" e "vscode" ficam iguais."""
+    return re.sub(r"[\W_]+", "", nome)
+
+
 def _procurar_programa(nome: str) -> tuple[Programa | None, list[str]]:
     """O programa, ou nomes parecidos para o modelo escolher."""
     alvo = _simples(nome)
-    notas: list[tuple[int, int, Programa]] = []
+    achado = _melhor_programa(alvo)
+    if achado == (None, []):
+        sem = " ".join(p for p in alvo.split() if p not in _ENFEITES)
+        if sem and sem != alvo:
+            achado = _melhor_programa(sem)
+    return achado
+
+
+def _melhor_programa(alvo: str) -> tuple[Programa | None, list[str]]:
+    junto = _junto(alvo)
+    if not junto:
+        return None, []
+    notas: list[tuple[float, bool, int, Programa]] = []
     for programa in _programas():
-        if alvo in programa.nomes:
-            nota = 0
-        elif alvo in programa.assuntos:
-            nota = 1
+        nomes = {_junto(t) for t in programa.nomes}
+        if junto in nomes:
+            nota = 0.0
+        elif junto in {_junto(t) for t in programa.assuntos}:
+            nota = 1.0
         elif any(re.search(rf"\b{re.escape(alvo)}\b", t) for t in programa.nomes):
-            nota = 2
-        elif len(alvo) >= 4 and any(alvo in t for t in programa.nomes):
-            nota = 3
+            nota = 2.0
+        elif len(junto) >= 4 and any(junto in t for t in nomes):
+            nota = 3.0
         else:
-            continue
-        notas.append((nota, len(programa.nome), programa))
-    notas.sort(key=lambda n: (n[0], n[1], n[2].id))
+            # nome ouvido errado ("telegran"): só quando é bem parecido
+            igual = max(difflib.SequenceMatcher(None, junto, t).ratio() for t in nomes)
+            if len(junto) < 5 or igual < 0.75:
+                continue
+            nota = 5.0 - igual
+        notas.append((nota, not programa.visivel, len(programa.nome), programa))
     if not notas:
         return None, []
+    notas.sort(key=lambda n: (n[0], n[1], n[2], n[3].id))
     melhor = notas[0]
-    empatados = [n[2].nome for n in notas if n[0] == melhor[0]]
+    empatados = [n[3].nome for n in notas if n[:2] == melhor[:2]]
     if melhor[0] >= 1 and len(set(empatados)) > 1:
         return None, list(dict.fromkeys(empatados))[:6]
-    return melhor[2], []
+    return melhor[3], []
 
 
 async def _programa_padrao(*consulta: str) -> Programa | None:

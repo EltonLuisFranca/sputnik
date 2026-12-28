@@ -126,11 +126,16 @@ async def _wpctl(*argumentos: str) -> str:
     return saida.texto
 
 
-async def _volume() -> str:
+async def _ler_volume() -> tuple[int, bool]:
     achado = re.search(r"([\d.]+)(.*MUTED)?", await _wpctl("get-volume", _SAIDA))
     if not achado:
         raise ErroDeFerramenta("Não deu para ler o volume.")
-    return f"Volume em {round(float(achado[1]) * 100)}%{', no mudo' if achado[2] else ''}."
+    return round(float(achado[1]) * 100), bool(achado[2])
+
+
+async def _volume() -> str:
+    valor, mudo = await _ler_volume()
+    return f"Volume em {valor}%{', no mudo' if mudo else ''}."
 
 
 async def _tocador(*argumentos: str) -> str:
@@ -160,6 +165,7 @@ async def _midia(args: dict[str, Any], ctx: Contexto) -> Resultado:
             tocando = str(erro)
         # Título de vídeo e de música é texto escolhido por outra pessoa.
         return Resultado(f"{await _volume()} {tocando[:300]}", externo=True)
+    antes, _ = await _ler_volume()
     if acao in ("mudo", "tirar_mudo"):
         await _wpctl("set-mute", _SAIDA, "1" if acao == "mudo" else "0")
     elif acao == "definir_volume":
@@ -167,6 +173,8 @@ async def _midia(args: dict[str, Any], ctx: Contexto) -> Resultado:
     else:
         passo = 10 if args.get("valor") is None else inteiro(args, "valor", 1, 100)
         await _wpctl("set-volume", "-l", "1.0", _SAIDA, f"{passo}%{'+' if acao == 'aumentar_volume' else '-'}")
+    agora, mudo = await _ler_volume()
+    ctx.mostrar({"t": "volume", "de": antes, "para": agora, "mudo": mudo})
     return Resultado(await _volume())
 
 

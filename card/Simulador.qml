@@ -10,6 +10,7 @@ Scope {
     signal olhar(int x, int y)
     property real t: 0
     property int passo: -1
+    property var contagem: null
 
     readonly property string textoLongo: "Hoje o dólar comercial está em torno de R$ 5,40, segundo as fontes abaixo. Este é um texto de teste, escrito aos poucos para conferir o streaming, a quebra de linha e o crescimento do card sem cortes nem saltos."
 
@@ -52,6 +53,14 @@ Scope {
                 s.ir("respondendo");
             else if (msg.t === "resposta" || msg.t === "fechar" || msg.t === "acao_erro")
                 s.ir("repouso");
+            else if (msg.t === "relogio") {
+                const r = s.contagem;
+                const agora = Date.now() / 1000;
+                if (msg.acao === "pausar") { r.decorrido = agora - r.inicio; r.situacao = "pausado"; }
+                if (msg.acao === "continuar") { r.inicio = agora - r.decorrido; r.situacao = "rodando"; }
+                if (msg.acao === "parar") r.situacao = "removido";
+                s.mandar(r);
+            }
             else if (msg.t === "cancelar")
                 s.mandar({ t: "tarefa", id: msg.id, situacao: "removida" });
         }
@@ -103,6 +112,11 @@ Scope {
         function estado(nome: string): void { ciclo.stop(); s.ir(nome); }
         function ciclo(): void { if (ciclo.running) ciclo.stop(); else ciclo.start(); }
         function tarefas(n: int): void { s.tarefas(n); }
+        function volume(de: int, para: int): void { s.mandar({ t: "volume", de: de, para: para, mudo: false }); }
+        function relogio(nome: string, segundos: int): void {
+            s.contagem = { t: "relogio", id: "k1", nome: nome, situacao: "rodando", inicio: Date.now() / 1000, duracao: segundos || null, decorrido: 0 };
+            s.mandar(s.contagem);
+        }
         function olhar(x: int, y: int): void { s.olhar(x, y); }
     }
 }
