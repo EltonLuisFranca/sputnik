@@ -13,6 +13,8 @@ Fatos verificados em **28/12/2026**. São atalhos para a sua pesquisa, não exig
 | Vozes `pt_BR` do Piper: cadu, edresson, faber e jeff. Só a faber foi testada. O código é GPL-3.0, e cada voz tem licença própria | lido |
 | Kokoro tem três vozes em português do Brasil: `pf_dora`, `pm_alex` e `pm_santa` | lido |
 | `livekit-wakeword` traz `hey_jarvis.onnx` pronto nas releases. Treinar outra frase usa serviço na nuvem deles e uma placa CUDA | download e uso testados; treino lido |
+| O modelo pronto "hey jarvis" marcou de 0,68 a 0,96 com a frase certa em voz sintética brasileira, e no máximo 0,002 ao ouvir "Sputnik" | testado |
+| A transcrição acerta mais o nome com a dica `hotwords`: 8 de 9, contra 5 de 9 sem ela (amostra pequena) | testado |
 | `openWakeWord` 0.6.0 é de fevereiro de 2024 e depende do `tflite-runtime` no Linux, que só tem pacote até o Python 3.11 | lido no PyPI |
 | O pacote `silero-vad` do PyPI puxa o PyTorch. O arquivo ONNX sozinho dispensa | lido; ONNX testado |
 | Silero sem as 64 amostras de contexto: máximo de 0,03 numa fala clara. Com elas: 1,0 | testado |

@@ -1,4 +1,6 @@
-# Ilha
+# Sputnik
+
+*Do russo спутник, "companheiro de viagem".*
 
 Assistente de IA local para Arch Linux que vive num card flutuante, no estilo da Dynamic Island do iPhone. Ele ouve pelo microfone, mostra a onda da voz, pesquisa na internet, executa ações no computador (inclusive como root) e toca várias tarefas ao mesmo tempo.
 
@@ -6,7 +8,7 @@ Esta pasta tem **só a documentação**. O código ainda não existe: quem vai c
 
 ## Como começar
 
-1. Na máquina com Arch Linux: `git clone https://github.com/EltonLuisFranca/ilha.git && cd ilha`
+1. Na máquina com Arch Linux: `git clone https://github.com/EltonLuisFranca/sputnik.git && cd sputnik`
 2. Abra o Claude Code dentro dela, na sua sessão gráfica e com o seu usuário normal (não como root).
 3. Cole:
 

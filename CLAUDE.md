@@ -1,4 +1,4 @@
-# Ilha: instruções para quem vai construir
+# Sputnik: instruções para quem vai construir
 
 Você vai criar este projeto do zero, numa máquina com Arch Linux. Nada foi implementado. Leia `docs/` inteiro, na ordem dos números, antes de escrever código.
 
@@ -14,7 +14,7 @@ Um card flutuante, no estilo da Dynamic Island do iPhone, que é a cara de um as
 6. Tem **acesso à internet** e pesquisa o que o usuário pedir.
 7. Tem **poder de root** na máquina.
 
-O nome "Ilha" é provisório. Se o usuário quiser outro, troque em tudo.
+O nome é **Sputnik**, escolhido pelo usuário: "companheiro de viagem", em russo. É também como ele quer chamar o assistente ("Sputnik, abre o navegador"). Use `sputnik`, em minúsculas, em pastas, serviços e comandos.
 
 ## O que está decidido e o que está aberto
 

@@ -88,7 +88,7 @@ Os atalhos exatos são escolhidos sem colidir com os que o usuário já tem.
 
 ## Exemplos que precisam funcionar
 
-1. "Hey Jarvis, pesquisa o preço do dólar hoje." Pesquisa, fala o valor e mostra as fontes.
+1. "Sputnik, pesquisa o preço do dólar hoje." Pesquisa, fala o valor e mostra as fontes.
 2. "Abre o navegador e aumenta o volume." Faz as duas coisas.
 3. "Procura três notebooks até quatro mil reais e, enquanto isso, me diz quanto espaço tem no disco." A segunda resposta chega antes, e a pesquisa continua na bolinha.
 4. "Instala o htop." Mostra o comando exato, pede autorização, executa como root e conta o resultado.

@@ -42,12 +42,14 @@ Se algum item não for possível no ambiente, pare e converse com o usuário ant
 ## Fase 3. Onda e voz
 
 - Captura, detector, onda real, palavra de ativação, transcrição e mudo.
+- Comece com o modelo provisório e troque pelo "Sputnik" treinado, como em `04`. O aceite abaixo vale para o definitivo.
 
 **Aceite:**
 - [ ] A onda se move com a voz e fica quieta com digitação e ventilador.
 - [ ] De 20 ativações reais, a 2 metros do microfone, pelo menos 18 funcionam.
 - [ ] Uma hora com vídeo ou podcast em português: no máximo 1 ativação falsa.
-- [ ] "Hey Jarvis abre o navegador", dito sem pausa, chega com a frase inteira.
+- [ ] "Abre o Spotify", dito 10 vezes sem chamar o assistente, não o ativa.
+- [ ] "Sputnik abre o navegador", dito sem pausa, chega com a frase inteira.
 - [ ] No mudo, a captura some do servidor de som.
 - [ ] Nenhum áudio em disco.
 

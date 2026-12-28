@@ -79,20 +79,30 @@ Pontos de partida: começa a falar acima de 0,5 por 2 blocos. Para de falar abai
 ## Palavra de ativação
 
 - Roda o tempo todo em CPU, local, com uma fração pequena de um núcleo.
-- Sugestão: `livekit-wakeword`, que tem o modelo "hey jarvis" pronto. O `openWakeWord`, muito citado em tutoriais, tem problema de instalação em Python recente (veja `08`).
-- Ajuste o limiar com a pronúncia do usuário. No teste com voz sintética brasileira, "hey jarvis" lido à moda portuguesa marcou 0,68, e a grafia "rei djárvis", 0,96. Frase comum e silêncio ficaram abaixo de 0,01. Comece em 0,5 e grave 20 tentativas reais antes de decidir.
+- A palavra é **"Sputnik"**, com "Ei, Sputnik" também aceito.
+- Sugestão de detector: `livekit-wakeword`. O `openWakeWord`, muito citado em tutoriais, tem problema de instalação em Python recente (veja `08`).
+- **Não existe modelo pronto para "Sputnik"**, e o "hey jarvis" pronto não reage a ele (máximo de 0,002 no teste). É preciso treinar.
+- Ajuste o limiar com a pronúncia do usuário: comece em 0,5 e faça 20 tentativas reais antes de decidir.
 - Depois de ativar, ignore novas ativações por 2 segundos.
 - Um som curto ou a abertura do card confirma que ele ouviu.
 
+### Como chegar ao "Sputnik"
+
+1. **Comece com o provisório.** Construa e teste a fase 3 com o modelo pronto "hey jarvis" e com o atalho de falar segurando a tecla. Assim o treino não trava o projeto.
+2. **Treine o definitivo.** A ferramenta aceita outros idiomas (`--language pt`) e tem um notebook no Colab para quem não tem placa CUDA. Ela usa um serviço na nuvem para gerar as vozes: confira o custo atual e peça autorização antes de criar conta ou gastar.
+3. **Ensine a pronúncia brasileira.** Aqui se fala "ispútinik". A opção `--say` permite escrever como soa. Ouça algumas amostras antes de treinar.
+4. **Ensine com o que não confundir.** Fora do inglês, a lista de palavras parecidas é só a que você fornecer (`--hard-negative`). Inclua pelo menos **"Spotify"**, que vai aparecer em "abre o Spotify", e também "disputa", "escuta", "escutei", "esporte" e "espúrio".
+5. **Se o usuário não quiser a nuvem:** a alternativa é transcrever cada fala detectada e procurar o nome no começo. Funciona sem treino, mas gasta mais e transcreve conversas próximas, o que quebra a promessa de não transcrever nada antes da ativação. Só faça com autorização, mantendo o texto na memória e descartando na hora o que não começar com o nome.
+
 ## Frase e transcrição
 
-- Inclua o áudio do buffer circular a partir do fim da palavra de ativação. Quem fala tudo emendado ("hey jarvis abre o navegador") não pode perder o começo.
+- Inclua o áudio do buffer circular a partir do fim da palavra de ativação. Quem fala tudo emendado ("Sputnik abre o navegador") não pode perder o começo.
 - Deixe uns 300 ms de folga antes do início e depois do fim. No teste, um modelo pequeno transcreveu "Pesquisa" como "Esquisa".
 - Tire a palavra de ativação do começo do texto, se ela aparecer.
 - Limite de 30 segundos por frase. Ativou e ninguém falou em 5 segundos: volta ao repouso.
 - Fixe o idioma em português. A detecção automática erra em frases curtas.
 - Modelos de transcrição inventam texto em silêncio e ruído. Só transcreva trechos com voz confirmada e descarte resultado de baixa confiança.
-- Passe um vocabulário inicial com nomes de programas do usuário, se o motor aceitar.
+- Passe ao transcritor uma lista de palavras esperadas, com "Sputnik" e os nomes dos programas do usuário. Faz diferença: num teste pequeno, com 3 vozes sintéticas e o Whisper *small*, "Sputnik" saiu certo em 5 de 9 frases sem a lista e em 8 de 9 com ela (parâmetro `hotwords` do `faster-whisper`). Confira se a lista não faz o nome aparecer em ruído.
 - Texto parcial durante a fala é desejável, não obrigatório.
 
 **Janela de conversa:** depois de uma resposta, ele aceita uma continuação por 8 segundos sem a palavra de ativação, e o card mostra que está ouvindo. Precisa dar para desligar.

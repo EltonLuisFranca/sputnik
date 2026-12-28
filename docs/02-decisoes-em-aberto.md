@@ -25,7 +25,7 @@ Faça todas de uma vez, com a sua recomendação em cada uma. Pule a que a máqu
 
 1. **Root:** pedir senha e lembrar por alguns minutos (recomendado), só um clique no card, ou liberado sem perguntar? Explique o risco com as palavras de `06`.
 2. **Internet:** a pesquisa pode usar um serviço com conta e chave, ou deve ser sem cadastro?
-3. **Palavra de ativação:** "Hey Jarvis" serve? É a que tem modelo pronto. Outra exige treinar.
+3. **Palavra de ativação:** será "Sputnik", já decidido. Pergunte só como chegar lá: treinar um modelo (recomendado, usa um serviço na nuvem com conta) ou evitar a nuvem, com as limitações descritas em `04`.
 4. **Voz do assistente:** ligada por padrão ou só texto? Voz masculina ou feminina?
 
 ## O que você decide

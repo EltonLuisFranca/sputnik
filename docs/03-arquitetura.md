@@ -23,7 +23,7 @@ Por que o cérebro é dono do microfone: a onda, a ativação e a transcrição 
 
 ## Mensagens entre card e cérebro
 
-Proposta: socket Unix em `$XDG_RUNTIME_DIR/ilha/`, com a pasta em permissão `0700`, um objeto JSON por linha, em UTF-8. Pode mudar, desde que o novo contrato fique documentado.
+Proposta: socket Unix em `$XDG_RUNTIME_DIR/sputnik/`, com a pasta em permissão `0700`, um objeto JSON por linha, em UTF-8. Pode mudar, desde que o novo contrato fique documentado.
 
 Do cérebro para o card:
 
@@ -86,10 +86,10 @@ O maestro **nunca fica bloqueado** por uma tarefa. É isso que dá a sensação 
 
 | O quê | Onde |
 |---|---|
-| Configuração | `~/.config/ilha/` |
-| Modelos de voz | `~/.local/share/ilha/` |
-| Posição do card, histórico | `~/.local/state/ilha/` |
-| Socket | `$XDG_RUNTIME_DIR/ilha/` |
+| Configuração | `~/.config/sputnik/` |
+| Modelos de voz | `~/.local/share/sputnik/` |
+| Posição do card, histórico | `~/.local/state/sputnik/` |
+| Socket | `$XDG_RUNTIME_DIR/sputnik/` |
 | Chaves de serviço | cofre de senhas do sistema ou arquivo `0600`. Nunca no repositório nem no log |
 
 Histórico de conversa: só texto, com limite de tamanho e um comando para apagar. Áudio não é gravado.
@@ -99,7 +99,7 @@ Ao reiniciar, tarefas que estavam em andamento aparecem como interrompidas. Não
 ## Estrutura sugerida
 
 ```
-ilha/
+sputnik/
   card/            interface
   cerebro/         áudio, modelo, tarefas, ferramentas, protocolo
   root/            executor privilegiado e a política de autorização
