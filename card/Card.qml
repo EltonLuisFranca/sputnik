@@ -54,7 +54,7 @@ Rectangle {
         case "confirmar": return [420, Math.min(480, confirmar.alturaIdeal)];
         case "erro": return [340, 72];
         case "volume": return [280, 44];
-        case "relogio": return [Math.min(320, Math.max(220, nomeRelogio.implicitWidth + horaRelogio.implicitWidth + 96)), 44];
+        case "relogio": return [Math.min(320, Math.max(220, medidaNome.advanceWidth + 170)), 44];
         }
         return [120, 34];
     }
@@ -104,6 +104,12 @@ Rectangle {
         triggeredOnStart: true
         running: card.modelo.relogios.count > 0 && (card.vista === "relogio" || card.vista === "painel")
         onTriggered: card.agora = Date.now()
+    }
+    // Medida à parte: a largura do próprio texto depende da largura do card, e viraria um laço.
+    TextMetrics {
+        id: medidaNome
+        text: nomeRelogio.text
+        font: nomeRelogio.font
     }
     // Na pílula cabe um: a contagem regressiva que acaba antes, ou o mais recente.
     readonly property var relogio: {
