@@ -86,6 +86,7 @@ ShellRoot {
     }
 
     Modelo { id: dados }
+    Mouse { id: mouse; ativo: card.vista === "repouso" && dados.ligado }
 
     // ── cérebro ──
     // Se um dos dois cair, o card tenta de novo sozinho e pede tudo do zero ao voltar.
@@ -126,7 +127,7 @@ ShellRoot {
 
     LazyLoader {
         active: raiz.teste
-        component: Simulador { modelo: dados }
+        component: Simulador { modelo: dados; onOlhar: (x, y) => { mouse.congelado = true; mouse.x = x; mouse.y = y; } }
     }
 
     IpcHandler {
@@ -175,6 +176,7 @@ ShellRoot {
             nomeMonitor: raiz.tela ? raiz.tela.name : ""
             guardada: posicao.porMonitor[nomeMonitor] || null
             variosMonitores: Quickshell.screens.length > 1
+            ponteiro: raiz.tela ? Qt.point(mouse.x - raiz.tela.x, mouse.y - raiz.tela.y) : Qt.point(0, 0)
             onSolto: (cx, cy, embaixo) => raiz.salvarPosicao(nomeMonitor, cx, cy, embaixo)
             onOutroMonitor: raiz.proximoMonitor()
             onSoltoFora: (x, y) => {

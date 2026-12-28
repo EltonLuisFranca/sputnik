@@ -75,3 +75,5 @@ Testado em 28/12/2026 num Hyprland aninhado, com ponteiro virtual, sobre uma jan
 - **Teclado:** o card só o recebe depois de um clique nele ou do atalho. Pedir foco "sob demanda" assim que o painel abria roubava o teclado quando ele surgia embaixo do mouse. Usa-se a captura de foco do Hyprland (`HyprlandFocusGrab`). Efeito colateral: com o campo em uso, o primeiro clique fora só devolve o teclado.
 
 **Fundo em grade** (pedido do usuário em 28/12/2026): quadradinhos quase pretos com ondas roxas e azuis, em `card/grade.frag`. Anima a 30 quadros por segundo o tempo todo, e o consumo parado subiu de 0,6% para cerca de 3% de um núcleo. A GPU continua perto de zero. Com movimento reduzido, a grade fica parada.
+
+**Olhos em repouso** (pedido do usuário em 28/12/2026): dois traços brancos que deslizam na direção do ponteiro e piscam. Sem cérebro ligado, ficam cinza e quase fechados. A posição do ponteiro vem do socket do Hyprland, 20 vezes por segundo, ou 4 com o mouse parado, e só enquanto os olhos aparecem. O card ficou sem borda, contrariando `01`, e a grade ganhou ondas maiores e mais claras. Consumo parado: cerca de 5% de um núcleo, contra 3% antes.

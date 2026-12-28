@@ -1,6 +1,6 @@
 #version 440
 // Fundo do card: grade de quadradinhos quase preta, com ondas roxas e azuis passando.
-// Depois de editar: /usr/lib/qt6/bin/qsb --glsl "300 es,330" -o grade.frag.qsb grade.frag
+// Depois de editar, nesta pasta: /usr/lib/qt6/bin/qsb --glsl "300 es,330" -o grade.frag.qsb grade.frag
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
@@ -16,7 +16,7 @@ const float CASA = 6.0;
 
 float onda(vec2 p, vec2 dir, float comprimento, float velocidade) {
     float s = 0.5 + 0.5 * sin(dot(p, normalize(dir)) * 6.2832 / comprimento - tempo * velocidade);
-    return s * s * s;
+    return s * s;
 }
 
 void main() {
@@ -27,11 +27,11 @@ void main() {
     vec2 centro = (casa + 0.5) * CASA;
 
     float curva = 9.0 * sin(centro.y * 0.045 + tempo * 0.35);
-    float roxa = onda(centro + vec2(curva, 0.0), vec2(1.0, 0.45), 150.0, 0.85);
-    float azul = onda(centro - vec2(curva, 0.0), vec2(-1.0, 0.6), 190.0, 0.65);
+    float roxa = onda(centro + vec2(curva, 0.0), vec2(1.0, 0.45), 290.0, 0.80);
+    float azul = onda(centro - vec2(curva, 0.0), vec2(-1.0, 0.6), 360.0, 0.60);
     float brilho = clamp(roxa + azul, 0.0, 1.0);
 
-    float lado = mix(0.7, 1.75, brilho);          // metade do lado do quadradinho
+    float lado = mix(0.7, 2.0, brilho);          // metade do lado do quadradinho
     vec2 d = abs(meio - centro);
     float quadrado = 1.0 - smoothstep(lado - 0.5, lado + 0.5, max(d.x, d.y));
 

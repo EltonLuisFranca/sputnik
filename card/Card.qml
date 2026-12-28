@@ -13,6 +13,7 @@ Rectangle {
     property string nomeMonitor: ""
     property var guardada: null
     property bool variosMonitores: false
+    property point ponteiro           // posição do mouse na superfície
 
     signal solto(real cx, real cy, bool embaixo)
     signal soltoFora(real x, real y)
@@ -149,7 +150,6 @@ Rectangle {
 
     // ── aparência ──
     color: "black"
-    border { width: 1; color: Qt.rgba(1, 1, 1, 0.14) }
     clip: true
 
     // Relógio único das animações contínuas, a 30 quadros por segundo de propósito: a superfície
@@ -168,7 +168,7 @@ Rectangle {
         property real raio: card.radius
         property size tamanho: Qt.size(width, height)
         // mais presente quando ele ouve ou pensa, mais discreto atrás de texto
-        property real forca: ["ouvindo", "pensando"].indexOf(card.vista) >= 0 ? 0.36 : card.compacta ? 0.24 : 0.12
+        property real forca: ["ouvindo", "pensando"].indexOf(card.vista) >= 0 ? 0.6 : card.compacta ? 0.45 : 0.2
         Behavior on forca { NumberAnimation { duration: 400 } }
         fragmentShader: "grade.frag.qsb"
     }
@@ -233,11 +233,12 @@ Rectangle {
     Vista {
         ativa: card.vista === "repouso"
         reduzir: card.reduzir
-        Rectangle {
+        Olhos {
             anchors.centerIn: parent
-            width: 8; height: 8; radius: 4
-            color: card.modelo.ligado ? card.destaque : card.apagado
-            opacity: card.reduzir ? 0.8 : 0.6 + 0.35 * Math.sin(card.tempo * 1.6)
+            alvo: card.ponteiro
+            centro: Qt.point(card.x + card.width / 2, card.y + card.height / 2)
+            acordado: card.modelo.ligado
+            reduzir: card.reduzir
         }
     }
 

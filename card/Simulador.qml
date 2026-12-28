@@ -7,6 +7,7 @@ Scope {
     id: s
     required property var modelo
     property bool onda: false
+    signal olhar(int x, int y)
     property real t: 0
     property int passo: -1
 
@@ -102,5 +103,6 @@ Scope {
         function estado(nome: string): void { ciclo.stop(); s.ir(nome); }
         function ciclo(): void { if (ciclo.running) ciclo.stop(); else ciclo.start(); }
         function tarefas(n: int): void { s.tarefas(n); }
+        function olhar(x: int, y: int): void { s.olhar(x, y); }
     }
 }
