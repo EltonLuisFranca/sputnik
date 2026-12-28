@@ -73,7 +73,12 @@ class Ferramenta:
 
 
 class ErroDeFerramenta(Exception):
-    """Erro previsto. A mensagem volta ao modelo em português claro."""
+    """Erro previsto. A mensagem volta ao modelo em português claro. `externo` marca erro que
+    repete texto vindo de fora, com o mesmo efeito de `Resultado.externo`."""
+
+    def __init__(self, mensagem: str = "", *, externo: bool = False) -> None:
+        super().__init__(mensagem)
+        self.externo = externo
 
 
 class OuvinteVoz(Protocol):

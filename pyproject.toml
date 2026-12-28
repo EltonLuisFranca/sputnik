@@ -28,4 +28,5 @@ packages = ["cerebro"]
 
 [tool.pytest.ini_options]
 testpaths = ["testes"]
+asyncio_default_fixture_loop_scope = "function"
 asyncio_mode = "auto"

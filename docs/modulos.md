@@ -11,7 +11,7 @@ Como o trabalho foi dividido. O contrato em código está em `cerebro/contratos.
 | Conexões | `cerebro/conexoes/` | `criar_conexoes(config) -> Conexoes`: Claude Code e servidores MCP |
 | Root e sistema | `root/`, `cerebro/root_cliente.py`, `sistema/` | executor, política do polkit, serviços, instalar e desinstalar |
 
-Cada módulo lê a sua seção (um dicionário) da configuração em `~/.config/sputnik/config.toml` e funciona com o dicionário vazio.
+Cada módulo recebe a configuração inteira, um dicionário lido de `~/.config/sputnik/config.toml`, usa só as suas seções e funciona com o dicionário vazio.
 
 ## Acréscimos ao protocolo de `03`
 
@@ -29,7 +29,7 @@ A confirmação chega antes do `estado` "confirmar". Quem aplica a prioridade do
 
 Pedido do usuário em 28/12/2026: o modelo local é o assistente. Quando a tarefa é complexa, ele a detalha e entrega ao Claude Code instalado na máquina.
 
-- Ferramenta `chamar_claude(tarefa, pasta)`, demorada, sempre em tarefa de fundo.
+- Ferramenta `chamar_claude(tarefa, pasta, continuar)`, grupo `claude`, demorada, sempre em tarefa de fundo.
 - Usa a internet e a conta do usuário no Claude. Antes de enviar, o card mostra o **texto inteiro** que vai e a pasta. Risco `muda`, então pode ser liberada pelo usuário, menos com conteúdo externo no contexto.
 - O que o Claude Code quiser fazer além de ler passa pelo card, com a ação exata. Nunca usar o modo que ignora permissões.
 - Root continua só pelo executor.
@@ -40,7 +40,7 @@ Pedido do usuário em 28/12/2026: o modelo local é o assistente. Quando a taref
 
 Cliente MCP genérico, por HTTP, com servidores definidos só na configuração local (`[mcp.<nome>]`, com `url`). Endereços e chaves não entram no repositório: o token fica no cofre de senhas do sistema.
 
-- Um servidor pode ter dezenas de ferramentas, e um modelo pequeno se perde. O núcleo recebe poucas ferramentas de entrada, e as específicas são escolhidas por busca.
+- Um servidor pode ter dezenas de ferramentas, e um modelo pequeno se perde. O núcleo recebe só `buscar_acao` e `usar_acao` (grupo `mcp`): a primeira acha as ações adequadas, a segunda executa.
 - O que o servidor anuncia como somente leitura é `leitura`. Todo o resto é `muda`. Apagar é `sempre`.
 - Respostas voltam marcadas como conteúdo externo.
 
