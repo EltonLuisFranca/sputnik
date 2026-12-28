@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD polkit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<policyconfig>
+  <vendor>Sputnik</vendor>
+
+  <!-- Modo "senha". Os modos "clique" e "livre" são uma regra à parte, criada por trocar-modo. -->
+  <action id="local.sputnik.executar">
+    <description>Run a command as administrator for Sputnik</description>
+    <description xml:lang="pt_BR">Executar como administrador um comando do Sputnik</description>
+    <message>O Sputnik quer executar como administrador: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/sputnik/executor-root</annotate>
+  </action>
+
+  <action id="local.sputnik.trocar-modo">
+    <description>Change how Sputnik uses administrator rights</description>
+    <description xml:lang="pt_BR">Trocar o modo de root do Sputnik</description>
+    <message>Trocar o modo de root do Sputnik: $(command_line)</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/sputnik/trocar-modo</annotate>
+  </action>
+</policyconfig>

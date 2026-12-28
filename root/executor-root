@@ -1,0 +1,162 @@
+#!/usr/bin/python3 -IS
+"""Executor root do Sputnik: roda UM comando já confirmado e termina. Chamado só por pkexec.
+
+argv[1]     descrição do comando, sem segredos: é o que a janela de senha e o log do pkexec mostram
+stdin       uma linha JSON {"argumentos": [...], "limite": s, "folga": s}. Depois a entrada continua
+            aberta: se ela se fechar (cancelamento ou morte do cérebro), o comando é encerrado
+stdout      {"iniciou": true} e, no fim, {"motivo", "codigo", "saida", "cortada"}
+"""
+import ctypes, json, os, re, select, selectors, shlex, signal, subprocess, sys, syslog, time
+
+AMBIENTE = {"PATH": "/usr/bin", "HOME": "/root", "USER": "root", "LOGNAME": "root", "SHELL": "/bin/sh",
+            "LANG": "C.UTF-8", "TERM": "dumb", "PAGER": "cat", "SYSTEMD_PAGER": "cat"}
+INICIO, FIM = 8_000, 24_000  # pedaços guardados da saída, em bytes
+
+# >>> mascarar: igual em cerebro/root_cliente.py (o teste confere)
+_CHAVE = r"[\w-]*(?:senha|passw|passphrase|token|secret|segredo|api[_-]?key|private[_-]?key|credential|psk)[\w-]*"
+_VALOR = r"""(?:'[^']*'|"[^"]*"|[^\s'"]\S*)"""
+_TROCAS = [(re.compile(a, re.I | re.S), b) for a, b in (
+    (r"\b(echo|printf)\s[^|]*\|", r"\1 *** |"),
+    (r"<<.*", "<<***"),
+    (rf"({_CHAVE}['\"]?\s*[=:]\s*){_VALOR}", r"\1***"),
+    (rf"((?:\s--?{_CHAVE}|\bpassword|\bsenha)\s+){_VALOR}", r"\1***"),
+    (r"((?:authorization:|bearer|basic)\s+)[^'\"]+", r"\1***"),
+    (r"(//)[^/\s@]+@", r"\1***@"),
+    (r"(\s(?:-u|--user)[\s=]*)[^\s:]+:\S+", r"\1***"),
+    (r"(\b(?:useradd|usermod|mysql\w*|mariadb\w*|sshpass)\b.*?\s-p\s*)\S+", r"\1***"))]
+
+
+def mascarar(argumentos):
+    linha = shlex.join(argumentos)
+    for padrao, troca in _TROCAS:
+        linha = padrao.sub(troca, linha)
+    return linha.encode("unicode_escape").decode()
+
+
+def descrever(argumentos):
+    linha = mascarar(argumentos)
+    return linha if len(linha) <= 300 else f"{linha[:300]} [... {len(linha)} caracteres]"
+# <<< mascarar
+
+
+def descendentes(pid):
+    achados = []
+    try:
+        for t in os.listdir(f"/proc/{pid}/task"):
+            with open(f"/proc/{pid}/task/{t}/children") as f:
+                for filho in f.read().split():
+                    achados += [int(filho), *descendentes(int(filho))]
+    except OSError:
+        pass
+    return achados
+
+
+def sinalizar(pids, forcar):
+    def nome(p):
+        try:
+            with open(f"/proc/{p}/comm") as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+    # O pacman só desfaz a transação e solta a trava com SIGINT; os ganchos dele não são tocados.
+    pacman = [] if forcar else [p for p in pids if nome(p) == "pacman"]
+    for p in pacman or pids:
+        try:
+            os.kill(p, signal.SIGKILL if forcar else signal.SIGINT if pacman else signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+
+def executar(argumentos, limite, folga, parar):
+    leitura, escrita = os.pipe()
+    os.set_blocking(leitura, False)
+    lider = subprocess.Popen([a.encode() for a in argumentos], stdin=subprocess.DEVNULL, stdout=escrita,
+                             stderr=escrita, env=AMBIENTE, cwd="/", start_new_session=True)
+    os.close(escrita)
+    print('{"iniciou": true}', flush=True)
+    prazo, motivo, codigo, pedido = time.monotonic() + limite, None, None, None
+    inicio, fim, total, avisados, acabou = b"", b"", 0, set(), False
+    vigia = selectors.DefaultSelector()
+    vigia.register(0, selectors.EVENT_READ)
+    vigia.register(leitura, selectors.EVENT_READ)
+    while not acabou:
+        for chave, _ in vigia.select(0.05):
+            if chave.fd == 0:  # nada mais é esperado na entrada: qualquer coisa ali é cancelamento
+                vigia.unregister(0)
+                parar.append("cancelado")
+        while True:  # colhe os mortos; sem nenhum filho, não sobrou descendente (somos subreaper)
+            try:
+                pid, estado = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                acabou = True
+                break
+            if not pid:
+                break
+            if pid == lider.pid:
+                lider.returncode = codigo = os.waitstatus_to_exitcode(estado)
+        try:
+            for _ in range(64):  # em porções, para um comando tagarela não esconder o cancelamento
+                dados = os.read(leitura, 65536)
+                if not dados:  # todos fecharam a saída
+                    vigia.unregister(leitura) if leitura in vigia.get_map() else None
+                    break
+                total += len(dados)
+                falta = INICIO - len(inicio)
+                inicio, fim = inicio + dados[:falta], (fim + dados[falta:])[-FIM:]
+        except BlockingIOError:
+            pass
+        agora = time.monotonic()
+        if codigo is None and not motivo:
+            motivo = parar[0] if parar else "tempo" if agora > prazo else None
+        if (motivo or codigo is not None) and not acabou:  # inclui o que o comando deixou para trás
+            pedido = pedido or agora
+            if agora > pedido + folga + 10:
+                motivo = "preso"
+                break
+            vivos = descendentes(os.getpid())
+            forcar = agora > pedido + folga
+            sinalizar([p for p in vivos if forcar or p not in avisados], forcar)
+            avisados.update(vivos)
+    cortada = total > INICIO + FIM
+    saida = inicio + (b"\n[... saida cortada ...]\n" if cortada else b"") + fim
+    return {"motivo": motivo or "fim", "codigo": codigo, "saida": saida.decode(errors="replace"), "cortada": cortada}
+
+
+def main():
+    signal.alarm(10)  # só para a leitura do pedido
+    linha = b""
+    while not linha.endswith(b"\n"):  # sem buffer: a entrada continua sendo vigiada depois
+        dados = os.read(0, 65536)
+        linha += dados
+        if not dados or len(linha) > 200_000:
+            sys.exit("pedido incompleto")
+    signal.alarm(0)
+    pedido = json.loads(linha)
+    argumentos, limite, folga = pedido["argumentos"], float(pedido["limite"]), float(pedido["folga"])
+    if not (isinstance(argumentos, list) and argumentos and all(isinstance(a, str) and "\0" not in a for a in argumentos)
+            and argumentos[0] and 0 < limite <= 7200 and 0 < folga <= 300):
+        sys.exit("pedido invalido")
+    if "/" in argumentos[0] and not argumentos[0].startswith("/"):
+        sys.exit("use o caminho completo do programa")
+    if sys.argv[1:] != [descrever(argumentos)]:
+        sys.exit("a descricao nao corresponde ao comando")
+    parar = []
+    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(s, lambda *_: parar.append("cancelado"))
+    os.umask(0o022)
+    ctypes.CDLL(None).prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER: filhos que fogem do grupo voltam para cá
+    syslog.openlog("sputnik-root", syslog.LOG_PID, syslog.LOG_AUTHPRIV)
+    quem = f"uid={os.environ.get('PKEXEC_UID', os.getuid())} comando={mascarar(argumentos)[:4000]}"
+    syslog.syslog(f"inicio {quem}")
+    try:
+        if select.select([0], [], [], 0)[0]:  # o cérebro já desistiu: nem começa
+            fim = {"motivo": "cancelado", "codigo": None, "saida": "", "cortada": False}
+        else:
+            fim = executar(argumentos, limite, folga, parar)
+    except (OSError, ValueError) as erro:
+        fim = {"motivo": "nao_executou", "codigo": None, "saida": str(erro), "cortada": False}
+    syslog.syslog(f"fim motivo={fim['motivo']} codigo={fim['codigo']} {quem}")
+    print(json.dumps(fim), flush=True)
+
+
+main()

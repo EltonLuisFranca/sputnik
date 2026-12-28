@@ -1,0 +1,171 @@
+#!/bin/bash
+# Instala ou atualiza o Sputnik para o seu usuário. Pode ser repetido.
+set -euo pipefail
+aqui=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+origem=$(dirname -- "$aqui")
+. "$aqui/comum.sh"
+
+ollama=perguntar sem_searxng=nao sem_modelos=nao
+for a in "$@"; do case "$a" in
+    --simular) simular=sim ;;
+    --sim) sim=sim ;;
+    --sem-root) sem_root=sim ;;
+    --sem-iniciar) sem_iniciar=sim ;;
+    --sem-searxng) sem_searxng=sim ;;
+    --sem-modelos) sem_modelos=sim ;;
+    --ollama=proprio|--ollama=existente) ollama=${a#*=} ;;
+    *) diz "Uso: $0 [--simular] [--sim] [--sem-root] [--sem-iniciar] [--sem-searxng] [--sem-modelos]"
+       diz "          [--ollama=proprio|existente]"
+       diz "  --simular  mostra tudo e não muda nada"
+       diz "  --sim      não pergunta: usa a resposta padrão de cada pergunta"
+       [ "$a" = --ajuda ] || [ "$a" = --help ] && exit 0; exit 2 ;;
+esac; done
+proteger_sessao
+
+for p in qs curl python3 systemctl; do command -v "$p" >/dev/null || erro "falta o programa '$p'."; done
+[ -f "$origem/pyproject.toml" ] || erro "não achei o projeto em $origem"
+
+cat <<FIM
+Isto vai:
+  1. copiar o programa para $programa
+  2. criar o ambiente Python só dele em $dados/ambiente (não toca no Python do sistema)
+  3. baixar os modelos de voz, se você quiser
+  4. criar os serviços do seu usuário e o comando $comando
+  5. instalar o executor de administrador (só esta parte pede senha), se você quiser
+  6. subir a pesquisa local (SearXNG) no Docker, se você quiser
+  7. mostrar a linha dos atalhos do Hyprland
+Nenhum pacote do sistema é instalado. Para remover: $aqui/desinstalar
+FIM
+pergunta "Continuar?" s || { diz "Nada foi feito."; exit 0; }
+
+titulo "1. Programa"
+if [ "$origem" = "$programa" ]; then
+    diz "   Já estou rodando da cópia instalada: nada a copiar."
+else
+    faz mkdir -p "$dados" "$HOME/.local/bin" "$unidades"
+    faz install -d -m 700 "$config" "$estado"
+    faz rm -rf "$programa.novo" "$programa.velho"
+    faz mkdir "$programa.novo"
+    for parte in cerebro card root sistema pyproject.toml uv.lock README.md; do
+        [ ! -e "$origem/$parte" ] || faz cp -a "$origem/$parte" "$programa.novo/"
+    done
+    # A troca é de pastas inteiras: uma cópia interrompida não estraga a versão que funciona.
+    [ ! -e "$programa" ] || faz mv "$programa" "$programa.velho"
+    faz mv "$programa.novo" "$programa"
+    faz rm -rf "$programa.velho"
+fi
+
+titulo "2. Ambiente Python"
+uv=$(command -v uv || true)
+[ -n "$uv" ] || uv="$dados/ferramentas/bin/uv"
+if [ ! -x "$uv" ]; then
+    diz "   O uv não está instalado. Vou colocá-lo numa pasta só do Sputnik."
+    faz python3 -m venv "$dados/ferramentas"
+    faz "$dados/ferramentas/bin/pip" install --quiet uv
+fi
+faz env -C "$programa" UV_PROJECT_ENVIRONMENT="$dados/ambiente" "$uv" sync --frozen --no-dev --no-editable \
+    --reinstall-package sputnik
+
+titulo "3. Modelos de voz"
+if [ "$sem_modelos" = sim ] || [ ! -f "$origem/cerebro/voz/baixar.py" ]; then
+    diz "   Pulado."
+elif pergunta "   Baixar os modelos de voz que faltarem (algumas centenas de MB)?" s; then
+    faz "$dados/ambiente/bin/python" -m cerebro.voz.baixar || diz "   Falhou. A conversa por texto funciona; repita depois."
+fi
+
+titulo "4. Serviços e comando"
+for s in "${servicos[@]}"; do faz install -m 644 "$aqui/$s" "$unidades/$s"; done
+if [ -e "$comando" ] && [ ! -L "$comando" ]; then
+    diz "   $comando já existe e não é meu: não vou substituir."
+else
+    faz ln -sfn "$programa/sistema/sputnik" "$comando"
+fi
+
+responde=nao
+curl -s -m 3 -o /dev/null http://127.0.0.1:11434/ && responde=sim
+ativa=$([ "$sem_iniciar" = nao ] && systemctl --user is-active sputnik-ollama.service 2>/dev/null || true)
+if [ "$ollama" = perguntar ]; then
+    ollama=existente
+    if [ "$ativa" = active ]; then
+        ollama=proprio
+    elif ! command -v ollama >/dev/null; then
+        diz "   Não achei o programa ollama: o Sputnik vai usar o que responder em 127.0.0.1:11434."
+    elif [ "$responde" = sim ]; then
+        diz "   Já há um Ollama respondendo em 127.0.0.1:11434 (contêiner ou serviço), e ele será usado."
+        diz "   Se ele não volta sozinho quando o computador reinicia, o serviço do Sputnik pode assumir nessa hora:"
+        diz "   ele só liga se a porta estiver livre."
+        pergunta "   Deixar o serviço do Sputnik de reserva?" n && ollama=proprio
+    else
+        pergunta "   Ligar um Ollama com o seu usuário, só nesta máquina, junto com a sessão?" s && ollama=proprio
+    fi
+fi
+servico daemon-reload
+if [ "$ollama" = proprio ]; then
+    servico enable sputnik-ollama.service
+elif [ "$sem_iniciar" = nao ]; then
+    servico disable sputnik-ollama.service
+fi
+servico enable sputnik-cerebro.service sputnik-card.service
+
+titulo "5. Poder de administrador"
+lib="$raiz/usr/local/lib/sputnik" acoes="$raiz/usr/share/polkit-1/actions" etc="$raiz/etc/sputnik"
+em_dia() {
+    cmp -s "$origem/root/executor-root" "$lib/executor-root" && cmp -s "$origem/root/trocar-modo" "$lib/trocar-modo" &&
+    cmp -s "$origem/root/local.sputnik.policy" "$acoes/local.sputnik.policy" && [ -e "$etc/modo-root" ]
+}
+if [ "$sem_root" = sim ]; then
+    diz "   Pulado."
+elif em_dia; then
+    diz "   O executor já está em dia (modo: $(cat "$etc/modo-root"))."
+else
+    # O executor só é seguro se ninguém além do root puder trocar algo no caminho dele.
+    if [ -z "$raiz" ]; then
+        for p in / /usr /usr/local /usr/local/lib /usr/share/polkit-1/actions /usr/bin/python3 /etc; do
+            [ "$(stat -Lc %u "$p")" = 0 ] && [ $((0$(stat -Lc %a "$p") & 022)) = 0 ] ||
+                erro "$p pode ser alterado por quem não é root. Corrija antes de instalar o executor."
+        done
+    fi
+    diz "   Um programa pequeno, do root, executa só o que você confirmar no card. O modo inicial é 'senha'."
+    if pergunta "   Instalar (pede a sua senha)?" s; then
+        dono="-o root -g root"
+        [ -z "$raiz" ] || dono=""
+        como_root "umask 022
+install -d $dono -m 755 \"\$2\" \"\$3\" \"\$4\"
+install $dono -m 755 \"\$1/executor-root\" \"\$1/trocar-modo\" \"\$2/\"
+install $dono -m 644 \"\$1/local.sputnik.policy\" \"\$3/\"
+[ -e \"\$4/modo-root\" ] || echo senha > \"\$4/modo-root\"" "$origem/root" "$lib" "$acoes" "$etc" ||
+            diz "   Não foi instalado. O resto do Sputnik funciona sem isso; repita quando quiser."
+        [ "$simular" = sim ] || em_dia || diz "   Atenção: os arquivos instalados não conferem com os do projeto."
+    fi
+fi
+
+titulo "6. Pesquisa local"
+if [ "$sem_searxng" = sim ] || [ ! -f "$aqui/searxng/searxng.sh" ] || ! command -v docker >/dev/null; then
+    diz "   Pulado."
+elif pergunta "   Subir o SearXNG no Docker, acessível só por esta máquina?" s; then
+    faz sh "$programa/sistema/searxng/searxng.sh" subir || diz "   Falhou. A pesquisa vai avisar que está fora do ar."
+fi
+
+titulo "7. Atalhos"
+linha="pcall(dofile, \"$programa/sistema/atalhos.lua\") $marca"
+if [ -f "$hyprland" ] && grep -qF -- "$marca" "$hyprland"; then
+    diz "   Já incluídos no Hyprland."
+else
+    diz "   SUPER+A escreve, SUPER+S segurado fala, SUPER+ESC para tudo. Linha para o fim de $hyprland:"
+    diz "   $linha"
+    if [ -f "$hyprland" ] && pergunta "   Incluir agora, com cópia do arquivo atual?" n; then
+        faz cp -p "$hyprland" "$hyprland.antes-do-sputnik-$(date +%Y%m%d-%H%M%S)"
+        printf '   acrescenta a linha em %s\n' "$hyprland"
+        [ "$simular" = sim ] || printf '\n%s\n' "$linha" >> "$hyprland"
+    fi
+fi
+
+titulo "8. Ligar"
+if [ "$sem_iniciar" = sim ]; then
+    diz "   Pulado."
+else
+    [ "$ollama" != proprio ] || servico restart sputnik-ollama.service || diz "   O Ollama não ligou."
+    servico restart sputnik-cerebro.service sputnik-card.service || diz "   Algo não ligou. Veja: sputnik logs"
+fi
+diz ""
+diz "Pronto.$([ "$simular" = sim ] && echo ' Foi só uma simulação: nada mudou.') Veja com: sputnik situacao"

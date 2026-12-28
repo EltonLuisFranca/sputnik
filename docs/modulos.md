@@ -19,6 +19,7 @@ Cada módulo lê a sua seção (um dicionário) da configuração em `~/.config/
 |---|---|---|
 | `{"t":"fechar"}` | card → cérebro | a pessoa fechou a resposta |
 | `{"t":"acao_erro"}` | card → cérebro | clicou no botão do erro |
+| `{"t":"parar_tudo"}` | terminal ou atalho → cérebro | cancela tudo, recusa confirmações, cala a fala e corta o microfone |
 | `{"t":"tarefa","situacao":"rodando\|pronta\|falhou\|cancelada\|interrompida\|removida"}` | cérebro → card | situações possíveis |
 | `{"t":"fala","ligado":true}` | cérebro → card | o assistente está falando |
 
@@ -42,3 +43,9 @@ Cliente MCP genérico, por HTTP, com servidores definidos só na configuração 
 - Um servidor pode ter dezenas de ferramentas, e um modelo pequeno se perde. O núcleo recebe poucas ferramentas de entrada, e as específicas são escolhidas por busca.
 - O que o servidor anuncia como somente leitura é `leitura`. Todo o resto é `muda`. Apagar é `sempre`.
 - Respostas voltam marcadas como conteúdo externo.
+
+## Root
+
+- O comando vai ao executor pela entrada padrão, e não como argumento, porque o `pkexec` grava os argumentos no log do sistema. A janela de senha mostra uma descrição com segredos mascarados, e o executor confere se ela corresponde ao comando.
+- O modo vale pelo que está em `/etc/sputnik/modo-root`, que só o root escreve. A configuração do usuário não pode afrouxá-lo.
+- A senha é lembrada por alguns minutos só para o processo do cérebro. A confirmação no card continua sendo pedida a cada comando.

@@ -1,0 +1,78 @@
+#!/bin/bash
+# Remove o Sputnik. Pergunta antes de apagar configuração, histórico e modelos. Pode ser repetido.
+set -euo pipefail
+aqui=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+. "$aqui/comum.sh"
+
+for a in "$@"; do case "$a" in
+    --simular) simular=sim ;;
+    --sim) sim=sim ;;
+    --sem-root) sem_root=sim ;;
+    *) diz "Uso: $0 [--simular] [--sim] [--sem-root]"
+       diz "  --simular  mostra tudo e não muda nada"
+       diz "  --sim      não pergunta: remove o programa e MANTÉM configuração, histórico e modelos"
+       [ "$a" = --ajuda ] || [ "$a" = --help ] && exit 0; exit 2 ;;
+esac; done
+proteger_sessao
+
+diz "Isto vai parar e remover os serviços, o programa, o executor de administrador e a pesquisa local."
+pergunta "Continuar?" s || { diz "Nada foi feito."; exit 0; }
+
+titulo "Serviços"
+for s in "${servicos[@]}"; do
+    if [ -e "$unidades/$s" ]; then
+        servico disable --now "$s" || diz "   Não consegui parar $s."
+        faz rm -f "$unidades/$s"
+    fi
+done
+servico daemon-reload
+for s in "${servicos[@]}"; do [ "$sem_iniciar" = sim ] || servico reset-failed "$s" 2>/dev/null || true; done
+
+titulo "Pesquisa local"
+if [ -f "$programa/sistema/searxng/searxng.sh" ] && [ -f "$config/searxng.env" ] && command -v docker >/dev/null; then
+    faz sh "$programa/sistema/searxng/searxng.sh" remover || diz "   Não consegui remover o contêiner sputnik-searxng."
+else
+    diz "   Nada a remover."
+fi
+
+titulo "Poder de administrador"
+lib="$raiz/usr/local/lib/sputnik" politica="$raiz/usr/share/polkit-1/actions/local.sputnik.policy"
+if [ "$sem_root" = sim ]; then
+    diz "   Pulado."
+elif [ -e "$lib" ] || [ -e "$politica" ] || [ -e "$raiz/etc/sputnik" ]; then
+    # A regra sai primeiro: ela é o que dispensa a senha.
+    como_root 'rm -f "$1/etc/polkit-1/rules.d/49-sputnik.rules" "$1/usr/share/polkit-1/actions/local.sputnik.policy"
+rm -rf "$1/usr/local/lib/sputnik" "$1/etc/sputnik"' "$raiz" ||
+        diz "   Não foi removido. Rode de novo para tentar outra vez."
+else
+    diz "   Nada a remover."
+fi
+
+titulo "Atalhos"
+if [ -f "$hyprland" ] && grep -qF -- "$marca" "$hyprland"; then
+    if pergunta "   Tirar a linha do Sputnik de $hyprland, com cópia do arquivo atual?" s; then
+        faz cp -p "$hyprland" "$hyprland.antes-de-remover-sputnik-$(date +%Y%m%d-%H%M%S)"
+        # --follow-symlinks: a configuração pode ser um link para outra pasta.
+        faz sed -i --follow-symlinks "/$marca\$/d" "$hyprland"
+    fi
+else
+    diz "   Nada a remover."
+fi
+
+titulo "Programa"
+if [ -L "$comando" ] && [ "$(readlink "$comando")" = "$programa/sistema/sputnik" ]; then faz rm -f "$comando"; fi
+faz rm -rf "$programa" "$programa.novo" "$programa.velho" "$dados/ambiente"
+
+titulo "Seus dados"
+if [ -d "$dados/modelos" ] && pergunta "   Apagar os modelos de voz ($(du -sh "$dados/modelos" | cut -f1))?" n; then
+    faz rm -rf "$dados/modelos"
+fi
+if [ -d "$config" ] && pergunta "   Apagar a configuração em $config?" n; then faz rm -rf "$config"; fi
+if [ -d "$estado" ] && pergunta "   Apagar o histórico e a posição do card em $estado?" n; then faz rm -rf "$estado"; fi
+if [ -d "$dados/ferramentas" ] && [ ! -d "$dados/modelos" ]; then faz rm -rf "$dados/ferramentas"; fi
+[ "$simular" = sim ] || rmdir "$dados" 2>/dev/null || true
+
+diz ""
+diz "Pronto.$([ "$simular" = sim ] && echo ' Foi só uma simulação: nada mudou.')"
+diz "Ficaram, se existirem: os modelos do Ollama, a imagem do SearXNG no Docker, o Python baixado pelo uv em"
+diz "~/.local/share/uv e chaves que você guardou no cofre de senhas."

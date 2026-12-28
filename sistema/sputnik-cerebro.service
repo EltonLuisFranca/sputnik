@@ -1,0 +1,28 @@
+[Unit]
+Description=Sputnik: cérebro
+PartOf=graphical-session.target
+After=graphical-session.target sputnik-ollama.service
+# Reinício com espera crescente; depois de 10 quedas em 10 minutos, desiste até alguém olhar.
+StartLimitIntervalSec=600
+StartLimitBurst=10
+
+[Service]
+ExecStart=%D/sputnik/ambiente/bin/sputnik-cerebro
+Restart=always
+RestartSec=2
+RestartSteps=5
+RestartMaxDelaySec=60
+# Um pacman cancelado tem até 120 s para fechar a transação. Forçar antes poderia quebrar o sistema.
+TimeoutStopSec=150
+RuntimeDirectory=sputnik
+RuntimeDirectoryMode=0700
+# O que já foi dito não pode ir parar num despejo de memória.
+LimitCORE=0
+# Se faltar memória e um filho (o Claude Code, por exemplo) for morto, o cérebro continua.
+OOMPolicy=continue
+# NÃO ponha NoNewPrivileges, nem Protect*, Private*, Restrict*, SystemCallFilter e parecidos: num
+# serviço do usuário todos ligam NoNewPrivileges ou um namespace próprio, e o pkexec para de
+# funcionar. Também atrapalhariam o som, abrir programas e o Claude Code, que herdam tudo daqui.
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,42 @@
+#!/usr/bin/python3 -IS
+"""Troca o modo de root do Sputnik (senha, clique ou livre). Chamado por pkexec, sempre com senha.
+
+Em "senha" vale a política instalada. Em "clique" e "livre" uma regra dispensa a senha, só para o
+executor, só para quem pediu a troca e só em sessão ativa e local. A diferença entre os dois é a
+confirmação no card, que é do cérebro. O modo fica em /etc/sputnik/modo-root, que só o root escreve.
+"""
+import os, sys, syslog
+
+RAIZ = os.environ.get("SPUTNIK_RAIZ_DE_TESTE", "") if os.getuid() else ""  # o root ignora
+REGRA, MODO = RAIZ + "/etc/polkit-1/rules.d/49-sputnik.rules", RAIZ + "/etc/sputnik/modo-root"
+TEXTO = """// Criado pelo Sputnik (modo %s). Para voltar a pedir senha: sputnik modo-root senha
+polkit.addRule(function(action, subject) {
+    if (action.id == "local.sputnik.executar" &&
+        action.lookup("program") == "/usr/local/lib/sputnik/executor-root" &&
+        action.lookup("user") == "root" &&
+        subject.uid == %d && subject.active && subject.local) {
+        return polkit.Result.YES;
+    }
+});
+"""
+
+
+def gravar(caminho, texto):
+    with open(os.open(caminho + ".novo", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644), "w") as f:
+        f.write(texto)
+    os.replace(caminho + ".novo", caminho)
+
+
+modo = sys.argv[1] if len(sys.argv) == 2 else ""
+uid = int(os.environ.get("PKEXEC_UID", os.getuid()))
+if modo not in ("senha", "clique", "livre") or (uid == 0 and modo != "senha"):
+    sys.exit("uso: trocar-modo senha|clique|livre, a partir do seu usuario")
+os.umask(0o022)
+if modo != "senha":
+    gravar(REGRA, TEXTO % (modo, uid))
+elif os.path.exists(REGRA):
+    os.remove(REGRA)
+gravar(MODO, modo + "\n")  # por último: se a regra falhar, o card continua confirmando como antes
+syslog.openlog("sputnik-root", syslog.LOG_PID, syslog.LOG_AUTHPRIV)
+syslog.syslog(f"modo-root={modo} uid={uid}")
+print(modo)

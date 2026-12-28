@@ -1,0 +1,257 @@
+#!/usr/bin/python3 -I
+"""Comando de terminal do Sputnik. Conversa com o card pelo `qs ipc` e com o cérebro pelo socket."""
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+USO = """Uso: sputnik <comando>
+
+  situacao               mostra serviços, microfone, tarefas, modelo e modo de root
+  texto [pedido...]      abre o campo de texto, ou manda o pedido direto
+  falar ligar|desligar   fala segurando (é o que o atalho usa)
+  mudo [ligar|desligar]  liga e desliga o microfone (sem nada, alterna)
+  parar                  para tudo: tarefas, fala, confirmações e microfone
+  monitor                manda o card para o próximo monitor
+  logs [root]            acompanha os registros (root: só os comandos de administrador)
+  reiniciar              reinicia o card e o cérebro
+  modo-root [senha|clique|livre]
+  apagar-historico       apaga as conversas guardadas"""
+
+CASA = Path.home()
+DADOS = Path(os.environ.get("XDG_DATA_HOME") or CASA / ".local/share") / "sputnik"
+ESTADO = Path(os.environ.get("XDG_STATE_HOME") or CASA / ".local/state") / "sputnik"
+CARD = os.environ.get("SPUTNIK_CARD") or str(DADOS / "programa/card")
+SOCKET = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "sputnik/cerebro.sock"
+SERVICOS = ["sputnik-cerebro.service", "sputnik-card.service", "sputnik-ollama.service"]
+MODO, TROCAR = Path("/etc/sputnik/modo-root"), "/usr/local/lib/sputnik/trocar-modo"
+RISCOS = {
+    "senha": "O card mostra o comando, você confirma e o sistema pede a senha, lembrando por alguns minutos.",
+    "clique": "O card mostra o comando e basta confirmar. Risco: qualquer programa rodando na sua conta passa a\n"
+              "poder virar administrador, porque nada no sistema vai exigir a senha.",
+    "livre": "Executa sem perguntar, menos nos casos graves e depois de ler conteúdo de fora. Risco: qualquer\n"
+             "programa rodando na sua conta passa a poder virar administrador, e um engano do modelo também\n"
+             "executa direto.",
+}
+
+
+class SemCerebro(Exception):
+    pass
+
+
+class Cerebro:
+    def __init__(self):
+        self.s = socket.socket(socket.AF_UNIX)
+        self.s.settimeout(2)
+        self.resto = b""
+        try:
+            self.s.connect(str(SOCKET))
+        except OSError:
+            raise SemCerebro from None
+
+    def mandar(self, **msg):
+        try:
+            self.s.sendall(json.dumps(msg).encode() + b"\n")
+        except OSError:
+            raise SemCerebro from None
+
+    def sincronizar(self, espera=2.0):
+        """O estado completo. Não há marca de fim: vale o que chegar até 0,3 s depois do `estado`."""
+        self.mandar(t="sincronizar")
+        r = {"estado": None, "tarefas": {}, "confirmar": {}}
+        fim = time.monotonic() + espera
+        while (falta := fim - time.monotonic()) > 0:
+            self.s.settimeout(falta)
+            try:
+                dados = self.s.recv(65536)
+            except TimeoutError:
+                break
+            except OSError:
+                raise SemCerebro from None
+            if not dados:
+                raise SemCerebro
+            *linhas, self.resto = (self.resto + dados).split(b"\n")
+            for linha in linhas:
+                try:
+                    m = json.loads(linha)
+                    tipo = m.get("t")
+                    if tipo == "estado":
+                        fim = min(fim, time.monotonic() + 0.3) if r["estado"] is None else fim
+                        r["estado"] = m
+                    elif tipo == "tarefa":
+                        r["tarefas"][m["id"]] = m
+                    elif tipo == "confirmar":
+                        r["confirmar"][m["id"]] = m
+                    elif tipo == "confirmar_fim":
+                        r["confirmar"].pop(m["id"], None)
+                except (ValueError, KeyError, AttributeError):
+                    pass
+        if r["estado"] is None:
+            raise SemCerebro
+        return r
+
+
+def rodar(*comando, **k):
+    return subprocess.run(comando, capture_output=True, text=True, **k)
+
+
+def card(funcao):
+    try:
+        r = rodar("qs", "-p", CARD, "ipc", "call", "sputnik", funcao, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def modo_root():
+    try:
+        return MODO.read_text().strip()
+    except OSError:
+        return None
+
+
+def liga_desliga(args, uso):
+    if args not in (["ligar"], ["desligar"]):
+        sys.exit(f"Uso: sputnik {uso} ligar|desligar")
+    return args == ["ligar"]
+
+
+def situacao(_):
+    for nome in SERVICOS:
+        r = rodar("systemctl", "--user", "show", nome, "-P", "ActiveState", "-P", "LoadState").stdout.split()
+        print(f"{nome[8:-8]:9}", "não instalado" if "not-found" in r else {"active": "rodando", "failed": "falhou",
+              "inactive": "parado"}.get(r[0] if r else "", " ".join(r)))
+    try:
+        r = Cerebro().sincronizar()
+        ativas = [t for t in r["tarefas"].values() if t.get("situacao") == "rodando"]
+        print("estado   ", r["estado"].get("estado"))
+        print("microfone", "mudo" if r["estado"].get("mudo") else "ligado")
+        print("tarefas  ", ", ".join(str(t.get("titulo")) for t in ativas) or "nenhuma")
+        print("confirmar", ", ".join(str(c.get("resumo")) for c in r["confirmar"].values()) or "nada pendente")
+    except SemCerebro:
+        print("O cérebro não está respondendo.")
+    if (c := card("situacao")) is None:
+        print("O card não está respondendo.")
+    else:
+        print("card na tela", json.loads(c).get("monitor", "") if c.startswith("{") else c)
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/version", timeout=2) as f:
+            print("Ollama   ", json.load(f).get("version"))
+    except (OSError, ValueError):
+        print("Ollama    não responde em 127.0.0.1:11434")
+    print("root     ", modo_root() or "executor não instalado")
+
+
+def texto(args):
+    if args:
+        Cerebro().mandar(t="pedido", texto=" ".join(args))
+    elif card("texto") is None:
+        sys.exit("O card não está respondendo. Tente: sputnik reiniciar")
+
+
+def falar(args):
+    ligado = liga_desliga(args, "falar")
+    if not ligado:
+        time.sleep(0.08)  # num toque rápido, o "ligar" que saiu antes precisa chegar antes
+    Cerebro().mandar(t="falar", ligado=ligado)
+
+
+def mudo(args):
+    c = Cerebro()
+    ligado = liga_desliga(args, "mudo") if args else not c.sincronizar()["estado"].get("mudo")
+    c.mandar(t="mudo", ligado=ligado)
+    print("Microfone desligado." if ligado else "Microfone ligado.")
+
+
+def parar(_):
+    try:
+        c = Cerebro()
+        c.mandar(t="mudo", ligado=True)
+        c.mandar(t="parar_tudo")  # se esta versão do cérebro não conhecer, ele ignora, e o resto resolve
+        c.mandar(t="parar_fala")
+        for _tentativa in range(3):
+            r = c.sincronizar()
+            ativas = [i for i, t in r["tarefas"].items() if t.get("situacao") == "rodando"]
+            for i in r["confirmar"]:
+                c.mandar(t="resposta", id=i, ok=False)
+            for i in ativas:
+                c.mandar(t="cancelar", id=i)
+            if r["estado"].get("mudo") and not ativas and not r["confirmar"]:
+                print("Tudo parado. Para voltar a ouvir: sputnik mudo desligar")
+                return
+            time.sleep(0.3)
+        print("Pedi para parar, mas ainda há tarefa terminando. Veja: sputnik situacao")
+    except SemCerebro:
+        # Botão de pânico: sem resposta, desliga o serviço, e o microfone vai junto.
+        # Mata só o processo principal: um comando de administrador vê a entrada fechar e termina direito.
+        subprocess.run(["systemctl", "--user", "stop", "--no-block", SERVICOS[0]], check=False)
+        subprocess.run(["systemctl", "--user", "kill", "--kill-whom=main", "-s", "KILL", SERVICOS[0]], check=False)
+        print("O cérebro não respondia e foi desligado. Para voltar: sputnik reiniciar")
+
+
+def monitor(_):
+    if card("monitor") is None:
+        sys.exit("O card não está respondendo.")
+
+
+def logs(args):
+    filtro = ["-t", "sputnik-root"] if args == ["root"] else ["--user", *(x for s in SERVICOS for x in ("-u", s))]
+    os.execvp("journalctl", ["journalctl", *filtro, "-n", "100", "-f"])
+
+
+def reiniciar(_):
+    subprocess.run(["systemctl", "--user", "reset-failed", *SERVICOS[:2]], check=False, stderr=subprocess.DEVNULL)
+    sys.exit(subprocess.run(["systemctl", "--user", "restart", *SERVICOS[:2]], check=False).returncode)
+
+
+def trocar_modo(args):
+    atual = modo_root()
+    if not args:
+        print(f"Modo atual: {atual or 'executor não instalado'}\n")
+        for nome, risco in RISCOS.items():
+            print(f"{nome}: {risco}\n")
+        return
+    if args[0] not in RISCOS or len(args) > 1:
+        sys.exit("Uso: sputnik modo-root senha|clique|livre")
+    if not os.path.exists(TROCAR):
+        sys.exit("O executor de root não está instalado. Rode sistema/instalar.")
+    print(f"{args[0]}: {RISCOS[args[0]]}")
+    if args[0] != "senha" and input("\nTem certeza? Digite sim: ").strip().lower() != "sim":
+        sys.exit("Nada mudou.")
+    if subprocess.run(["pkexec", TROCAR, args[0]], check=False).returncode:
+        sys.exit("Nada mudou.")
+
+
+def apagar_historico(_):
+    if input("Apagar todas as conversas guardadas? Digite sim: ").strip().lower() != "sim":
+        sys.exit("Nada foi apagado.")
+    # O cérebro guarda a conversa na memória e a gravaria de novo: apaga com ele parado.
+    ativo = rodar("systemctl", "--user", "is-active", SERVICOS[0]).stdout.strip() == "active"
+    if ativo:
+        subprocess.run(["systemctl", "--user", "stop", SERVICOS[0]], check=True)
+    achados = list(ESTADO.glob("historico*"))
+    for a in achados:
+        shutil.rmtree(a) if a.is_dir() and not a.is_symlink() else a.unlink()
+    if ativo:
+        subprocess.run(["systemctl", "--user", "start", SERVICOS[0]], check=True)
+    print("Histórico apagado." if achados else "Não havia histórico.")
+
+
+COMANDOS = {"situacao": situacao, "texto": texto, "falar": falar, "mudo": mudo, "parar": parar, "monitor": monitor,
+            "logs": logs, "reiniciar": reiniciar, "modo-root": trocar_modo, "apagar-historico": apagar_historico}
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] not in COMANDOS:
+        print(USO)
+        sys.exit(0 if sys.argv[1:] in ([], ["ajuda"], ["--help"], ["-h"]) else 2)
+    try:
+        COMANDOS[sys.argv[1]](sys.argv[2:])
+    except SemCerebro:
+        sys.exit("O cérebro não está respondendo. Tente: sputnik reiniciar")
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("\nNada mudou.")
