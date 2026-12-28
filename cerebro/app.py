@@ -31,6 +31,7 @@ log = logging.getLogger("sputnik.app")
 VERSAO_PROTOCOLO = 1
 ERRO_NA_TELA = 12           # segundos
 NAO_ENTENDI_NA_TELA = 4
+REPETIR_ATE = 2             # quantas vezes seguidas pede para repetir e continua ouvindo
 OUVIR_CLICADO = 8           # segundos para começar a falar depois do clique
 OUVINDO_MAXIMO = 40         # rede de segurança, caso a voz não avise que terminou
 FALA_MAXIMA = 60
@@ -96,6 +97,8 @@ class Cerebro:
         self._erro_do_microfone = False
         self._parcial = ""
         self._pedido: dict | None = None    # o último, para o card mostrar
+        self._nao_entendidos = 0
+        self._ouvir_de_novo = False     # pediu para repetir: escuta assim que terminar de falar
         self._mudo_depois = False       # estava no mudo e clicou para falar: volta ao mudo em seguida
         self._falando = False
         self._por_voz = False           # o último pedido veio por voz
@@ -279,6 +282,7 @@ class Cerebro:
     def pedir(self, texto: str, *, por_voz: bool) -> None:
         log.info("pedido por %s, %d caracteres", "voz" if por_voz else "texto", len(texto))     # nunca o conteúdo
         self._por_voz = por_voz
+        self._ouvir_de_novo = False
         self._pedido = {"t": "pedido", "texto": texto, "voz": por_voz}
         self.servidor.transmitir(self._pedido)      # aparece na hora, antes de o modelo começar
         self._limpar_erro()
@@ -379,9 +383,12 @@ class Cerebro:
         segundos = self.config["voz"]["janela_s"]
         if self._por_voz and self.voz and segundos > 0 and not self.estados.mudo and not self.maestro.atendimentos \
                 and not self.estados.janela and not self.estados.ativo("ouvindo"):
-            self.estados.mudar(janela=True)
-            self._fazer(self.voz.abrir_janela(segundos))
-            self._daqui_a("janela", segundos, self._fechar_janela)
+            self._abrir_janela(segundos)
+
+    def _abrir_janela(self, segundos: float) -> None:
+        self.estados.mudar(janela=True)
+        self._fazer(self.voz.abrir_janela(segundos))
+        self._daqui_a("janela", segundos, self._fechar_janela)
 
     def _fechar_janela(self) -> None:
         self._parar_relogio("janela")
@@ -415,6 +422,7 @@ class Cerebro:
         self.estados.mudar(percebeu=falando)
 
     def ativou(self) -> None:
+        self._ouvir_de_novo = False
         self._parcial = ""
         self._fechar_janela()
         self._limpar_erro()
@@ -429,6 +437,7 @@ class Cerebro:
 
     def frase(self, texto: str) -> None:
         self._parou_de_ouvir()
+        self._nao_entendidos = 0
         if texto.strip():
             self.pedir(texto, por_voz=True)
         self._voltar_ao_mudo()
@@ -439,6 +448,13 @@ class Cerebro:
         self._parou_de_ouvir()
         if motivo:
             self.errar(motivo, segundos=NAO_ENTENDI_NA_TELA)
+            if self.saida.voz and not self.estados.mudo:
+                self._nao_entendidos += 1
+                self._ouvir_de_novo = self._nao_entendidos <= REPETIR_ATE
+                self.saida.dizer(motivo)
+                if self._ouvir_de_novo:
+                    return              # o mudo, se for o caso, volta depois da nova tentativa
+        self._nao_entendidos = 0
         self._voltar_ao_mudo()
 
     def _parou_de_ouvir(self) -> None:
@@ -453,6 +469,11 @@ class Cerebro:
             self.servidor.transmitir({"t": "fala", "ligado": ligado})
         if not ligado:
             self.saida.dizendo = False
+            if self._ouvir_de_novo:
+                self._ouvir_de_novo = False
+                if not self.estados.mudo and not self.estados.ativo("ouvindo"):
+                    self._abrir_janela(OUVIR_CLICADO)
+                    return
             self._descansar()
 
     def interrompido(self) -> None:

@@ -87,3 +87,5 @@ Pedidos do usuário em 28/12/2026. `cerebro/relogio.py` guarda a hora de início
 - O card ou a linha de comando podem mandar `{"t":"nova_conversa"}` e `{"t":"apagar_historico"}`. As duas, e também `parar_tudo`, respondem `{"t":"feito","de":"..."}`.
 - `estado` traz `janela: true` enquanto dá para continuar falando sem chamar o assistente.
 - Ajustes das ferramentas ficam em `[ferramentas]` e os de root em `[root]`, no `config.toml`.
+
+Quando não entende uma fala que era com ele, o assistente diz "Não entendi. Pode repetir?" e volta a ouvir sem precisar do nome, até duas vezes seguidas.

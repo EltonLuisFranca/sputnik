@@ -138,6 +138,13 @@ async def programa_padrao(*consulta: str) -> Programa | None:
     return next((p for p in _programas() if p.id == id_), None) if id_ and not saida.codigo else None
 
 
+def nome_do_programa(classe: str) -> str:
+    """O nome que a pessoa conhece, a partir da classe da janela."""
+    alvo = junto(simples(classe))
+    achados = [p for p in _programas() if alvo in {junto(n) for n in p.nomes}]
+    return min(achados, key=lambda p: not p.visivel).nome if achados else classe
+
+
 async def programa_do_apelido(apelido: str) -> Programa | None:
     """"navegador", "arquivos", "email": o programa padrão da pessoa."""
     if apelido in _NAVEGADOR:

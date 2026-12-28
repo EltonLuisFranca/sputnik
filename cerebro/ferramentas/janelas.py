@@ -13,7 +13,7 @@ from cerebro.contratos import Contexto, ErroDeFerramenta, Ferramenta, PedidoConf
 
 from .comum import objeto, opcao, texto, visivel
 from .processos import rodar
-from .programas import Programa, junto, procurar_programa, programa_do_apelido, simples
+from .programas import Programa, junto, nome_do_programa, procurar_programa, programa_do_apelido, simples
 
 _ATUAL = {"", "janela", "atual", "janela atual", "esta", "essa", "isso", "esta janela", "essa janela"}
 _PASTA = re.compile(r"^(?:a |as |o |os )?(?:pasta|pastas|diretorio)\b(?: (?:de|da|do|dos|das))? ?")
@@ -79,6 +79,23 @@ async def achar(janelas: list[Janela], alvo: str) -> tuple[list[Janela], bool]:
     return certas, any(j not in pastas for j in certas)
 
 
+def _listar(janelas: list[Janela]) -> Resultado:
+    """Já vem contado por programa: o modelo erra a conta, e confunde números do título com janelas."""
+    if not janelas:
+        return Resultado("Nenhum programa com janela aberta.")
+    grupos: dict[str, list[str]] = {}
+    for j in janelas:
+        nome = nome_do_programa(j.classe)
+        # "(2972) Vídeo — Zen Browser": o número são avisos do site, e o fim repete o programa.
+        titulo = re.sub(r"^\(\d+\+?\)\s*", "", j.titulo)
+        titulo = re.sub(rf"\s+[—-]\s+{re.escape(nome)}$", "", titulo)
+        grupos.setdefault(nome, []).append(visivel(titulo)[:70])
+    linhas = [f"{len(grupos)} programas abertos, {len(janelas)} janelas no total."]
+    linhas += [f"- {nome}: {len(t)} {'janela' if len(t) == 1 else 'janelas'}. Mostrando: {'; '.join(t)}"
+               for nome, t in grupos.items()]
+    return Resultado("\n".join(linhas), externo=True)       # um título pode ter sido escrito por uma página
+
+
 async def _janela(args: dict[str, Any], ctx: Contexto) -> Resultado:
     acao = opcao(args, "acao", ("fechar", "focar", "listar"))
     alvo = texto(args, "alvo", 300, padrao="").strip()
@@ -86,9 +103,7 @@ async def _janela(args: dict[str, Any], ctx: Contexto) -> Resultado:
     if janelas is None:
         raise ErroDeFerramenta("Não consegui ver as janelas abertas.")
     if acao == "listar":
-        linhas = [f"{j.classe}: {visivel(j.titulo)[:120]}" for j in janelas]
-        # Título de janela pode ter sido escrito por uma página.
-        return Resultado("\n".join(linhas) or "Nenhuma janela aberta.", externo=bool(linhas))
+        return _listar(janelas)
     certas, pelo_titulo = await achar(janelas, alvo)
     if not certas:
         programas = ", ".join(sorted({visivel(j.classe) for j in janelas})) or "nenhum"

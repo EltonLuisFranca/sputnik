@@ -268,3 +268,6 @@ async def test_fechar_janelas(bancada, programas, monkeypatch):
         with pytest.raises(ErroDeFerramenta, match="não autorizou"):
             await fechar(alvo)
     assert len(fechadas) == 2 and [p.detalhe.count("raposa") for p in bancada.pedidos] == [1, 2]
+    tela.append(janelas.Janela("0x5", "raposa", "(2972) Filme — Raposa", 4))
+    lista = (await bancada.usar("janela", {"acao": "listar"})).texto
+    assert "1 programas abertos, 3 janelas" in lista and "2972" not in lista and "Filme" in lista

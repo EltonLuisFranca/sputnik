@@ -8,6 +8,7 @@ Rectangle {
     required property var modelo
     property color destaque: "#4cc2ff"
     property bool reduzir: false
+    property string fundo: "grade"      // ou "malha"
     property real areaL: 0
     property real areaA: 0
     property string nomeMonitor: ""
@@ -252,7 +253,7 @@ Rectangle {
         // mais presente quando ele ouve ou pensa, mais discreto atrás de texto
         property real forca: ["ouvindo", "pensando"].indexOf(card.vista) >= 0 ? 0.6 : card.compacta ? 0.45 : 0.2
         Behavior on forca { NumberAnimation { duration: 400 } }
-        fragmentShader: "grade.frag.qsb"
+        fragmentShader: card.fundo === "malha" ? "malha.frag.qsb" : "grade.frag.qsb"
     }
 
     // ── arrastar e clicar ──

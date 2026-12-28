@@ -15,6 +15,7 @@ ShellRoot {
 
     // ── configuração do usuário ──
     FileView {
+        id: arquivoConfig
         path: raiz.pastaConfig + "/card.json"
         printErrors: false
         blockLoading: true
@@ -24,6 +25,7 @@ ShellRoot {
             id: config
             property string corDestaque: "#4cc2ff"
             property bool reduzirMovimento: false
+            property string fundo: "grade"      // "grade": quadradinhos; "malha": mar de hexágonos
         }
     }
 
@@ -137,6 +139,12 @@ ShellRoot {
         function alternar(): void { card.aberto = !card.aberto; }
         function mudo(): void { dados.alternarMudo(); }
         function monitor(): void { raiz.proximoMonitor(); }
+        function fundo(nome: string): void {
+            if (["grade", "malha"].indexOf(nome) < 0)
+                return;
+            config.fundo = nome;
+            arquivoConfig.writeAdapter();
+        }
         function situacao(): string {
             return JSON.stringify({ vista: card.vista, estado: dados.estado, mudo: dados.mudo, ligado: dados.ligado,
                 monitor: raiz.tela ? raiz.tela.name : "", x: Math.round(card.x), y: Math.round(card.y),
@@ -171,6 +179,7 @@ ShellRoot {
             modelo: dados
             destaque: config.corDestaque
             reduzir: raiz.reduzir
+            fundo: config.fundo
             areaL: janela.width
             areaA: janela.height
             nomeMonitor: raiz.tela ? raiz.tela.name : ""

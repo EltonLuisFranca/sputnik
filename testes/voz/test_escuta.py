@@ -310,3 +310,19 @@ def test_clique_dispensa_o_nome_e_avisa_se_nao_entender():
     m.passar(1, 0.9)
     m.passar(1)
     assert m.ouvinte.de("desistiu") == [(NAO_ENTENDEU,)]
+
+
+def test_na_conversa_avisa_que_nao_entendeu():
+    m = Mesa()
+    m.confianca = -3
+    m.passar(1)
+    m.escuta.janela(8)
+    m.passar(1, 0.9)
+    m.passar(1)
+    assert m.ouvinte.de("desistiu") == [(NAO_ENTENDEU,)]
+    m.escuta.janela(8)          # um ruído curto não merece a pergunta
+    m.passar(0.2, 0.9)
+    m.passar(1)
+    m.escuta.janela(8)          # e o silêncio encerra calado
+    m.passar(9)
+    assert m.ouvinte.de("desistiu")[1:] == [(), ()]

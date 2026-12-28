@@ -35,6 +35,7 @@ CAUDA_DA_FALA = blocos(0.25)  # resto de eco logo depois que o assistente para
 ESPREITAS = (blocos(1.5), blocos(3))  # quando conferir se uma fala começou pelo nome
 NAO_OUVIU = "Não ouvi o pedido. Pode repetir?"
 NAO_ENTENDEU = "Não entendi. Pode repetir?"
+FALOU_MESMO = blocos(0.4)     # numa conversa, menos que isso é um ruído, e não vale perguntar
 SO_O_NOME = 4                 # blocos com voz depois da ativação que ainda são o fim do nome
 
 
@@ -88,6 +89,7 @@ class Escuta:
         self._resultado: Transcrito | None = None
         self._ativou = False                    # o áudio inclui a palavra de ativação
         self._soltar_em = 0
+        self._conversa = False      # janela depois de uma resposta
         self._chamado = False       # a pessoa chamou de propósito: se não der certo, ela precisa saber
         self._espreita: list[np.ndarray] | None = None      # começo de uma fala que talvez seja com ele
         self._conferindo = False
@@ -130,6 +132,7 @@ class Escuta:
             ):
                 self._repouso()
                 if segundos > 0:
+                    self._conversa = True
                     self._aguardar(blocos(segundos))
 
     def ouvir(self, segundos: float) -> None:
@@ -366,6 +369,7 @@ class Escuta:
     def _concluir(self, r: Transcrito) -> None:
         if inventado(r.texto, r.confianca, self._a.confianca_minima, self._dica()):
             log.info("fala descartada, confiança %.2f", r.confianca)     # nunca o texto
+            self._chamado |= self._conversa and self._com_voz >= FALOU_MESMO
             self._desistir(NAO_ENTENDEU)
             return
         texto = tirar_nome(r.texto, self._a.nomes, self._ativou)
