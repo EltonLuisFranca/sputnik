@@ -1,0 +1,448 @@
+"""Liga os módulos: socket, estados, modelo, conversa, tarefas, confirmação e voz."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import json
+import logging
+import signal
+import time
+from collections.abc import Callable, Coroutine
+from pathlib import Path
+from typing import Any
+
+from cerebro import config as cfg
+from cerebro.contratos import Ferramenta, Voz
+from cerebro.nucleo.contexto import limite_de_contexto
+from cerebro.nucleo.estados import Estados
+from cerebro.nucleo.historico import Historico
+from cerebro.nucleo.maestro import Maestro
+from cerebro.nucleo.modelo import Modelo, Ollama
+from cerebro.nucleo.politica import Confirmacoes, Executor
+from cerebro.nucleo.resposta import Saida
+from cerebro.nucleo.servidor import Cliente, Servidor
+from cerebro.nucleo.tarefas import Gerente, gravar_privado
+from cerebro.nucleo.vigia import Vigia
+from cerebro.relogio import Relogios
+
+log = logging.getLogger("sputnik.app")
+
+VERSAO_PROTOCOLO = 1
+ERRO_NA_TELA = 12           # segundos
+OUVINDO_MAXIMO = 40         # rede de segurança, caso a voz não avise que terminou
+FALA_MAXIMA = 60
+PAUSA_ANTES_DE_AVISAR = 4
+REFAZER_ATE = 60            # pedido perdido mais velho que isso não é refeito sozinho
+
+
+def importar(modulo: str, criador: str, *argumentos: Any) -> Any:
+    """Cria a peça de outro módulo. Se ele falta ou quebra, o cérebro segue sem ele."""
+    try:
+        return getattr(importlib.import_module(modulo), criador)(*argumentos)
+    except Exception as e:
+        log.error("módulo %s indisponível: %s: %s", modulo, type(e).__name__, e)
+        return None
+
+
+def modo_root_do_sistema() -> str:
+    """O modo em vigor, lido a cada decisão do arquivo que só o root escreve. A configuração do
+    usuário não entra nisso. Módulo ausente ou leitura com erro valem como `senha`."""
+    try:
+        from cerebro.root_cliente import modo_root
+        return modo_root()
+    except Exception as e:
+        log.error("modo de root desconhecido, usando senha: %s", type(e).__name__)
+        return "senha"
+
+
+class Cerebro:
+    """Também é o `OuvinteVoz`: recebe o que o módulo de voz percebe."""
+
+    def __init__(self, config: dict[str, dict[str, Any]], *, pasta_socket: Path, pasta_estado: Path,
+                 modelo: Modelo | None = None, ferramentas: list[Ferramenta] | None = None,
+                 voz: Voz | None = None, modo_root: Callable[[], str] = modo_root_do_sistema):
+        """`modelo`, `ferramentas`, `voz` e `modo_root` substituem as peças de verdade nos testes."""
+        self.config = config
+        self.servidor = Servidor(pasta_socket, self._receber,
+                                 lambda c: c.enviar({"t": "ola", "v": VERSAO_PROTOCOLO}))
+        enviar = self.servidor.transmitir
+        self.estados = Estados(enviar)
+        self.historico = Historico(pasta_estado / "historico.jsonl", guardar=config["historico"]["guardar"],
+                                   limite_kb=config["historico"]["limite_kb"])
+        self._arquivo_estado = pasta_estado / "nucleo.json"
+        self.confirmacoes = Confirmacoes(enviar, self._confirmando)
+        self.executor = Executor(self.confirmacoes, modo_root=modo_root, liberadas=config["seguranca"]["liberadas"],
+                                 corte=config["tarefas"]["corte_resultado"], mostrar=enviar)
+        self._ollama: Ollama | None = None
+        self.vigia: Vigia | None = None
+        if modelo is None:
+            self._ollama = Ollama(config["modelo"])
+            modelo = self.vigia = Vigia(self._ollama, ao_cair=lambda m: self.errar(m, "Tentar de novo"),
+                                        ao_voltar=self._modelo_voltou)
+        self.saida = Saida(enviar, frases_faladas=config["conversa"]["frases_faladas"], ao_mudar=self._saida_mudou)
+        self.gerente = Gerente(config["tarefas"], modelo, self.executor, pasta_estado / "tarefas.json",
+                               limite_contexto=limite_de_contexto(config["modelo"], "maximo_tarefas"),
+                               transmitir=enviar, ao_terminar=lambda t: self.maestro.avisar(t), ao_mudar=self._atualizar)
+        self.maestro = Maestro(config, modelo, self.executor, self.gerente, self.saida, ao_mudar=self._atualizar,
+                               ao_errar=self.errar, anotar=self.historico.anotar, pausa=self._pausa)
+        self.relogios = Relogios(pasta_estado / "relogios.json", enviar, self._acabou_o_tempo)
+        self._ferramentas = ferramentas
+        self._conexoes: Any = None
+        self.voz = voz
+        self._erro: dict | None = None
+        self._erro_do_microfone = False
+        self._parcial = ""
+        self._falando = False
+        self._por_voz = False           # o último pedido veio por voz
+        self._relogios: dict[str, asyncio.TimerHandle] = {}
+        self._soltas: set[asyncio.Task] = set()
+        self._servicos: list[asyncio.Task] = []
+
+    # ── ciclo de vida ──
+
+    async def iniciar(self) -> None:
+        await self.servidor.iniciar()       # antes de tudo: é o que garante uma instância só
+        self.estados.mudo = self._ler_mudo()
+        self.gerente.recuperar()
+        if self._ferramentas is None:
+            self._ferramentas = await self._juntar_ferramentas()
+        self._ferramentas = [*self._ferramentas, *self.relogios.ferramentas()]
+        self.gerente.oferecer(self._ferramentas)
+        self.maestro.oferecer(self._ferramentas)
+        self._servico(self.saida.falar())
+        self._servico(self.maestro.contar_novidades())
+        await self.relogios.iniciar()
+        if self.vigia:
+            self._servico(self.vigia.vigiar())
+        if self.voz is None and self.config["voz"]["ativa"]:
+            self.voz = importar("cerebro.voz", "criar_voz", self.config)
+        if self.voz:
+            self._fazer(self._ligar_voz(self.voz))
+        self._atualizar()
+
+    async def _juntar_ferramentas(self) -> list[Ferramenta]:
+        c = self.config
+        todas = list(importar("cerebro.ferramentas", "criar_ferramentas", {**c, **c.get("ferramentas", {})}) or [])
+        self._conexoes = importar("cerebro.conexoes", "criar_conexoes", c)
+        if self._conexoes:
+            await self._conexoes.iniciar()
+            todas += self._conexoes.ferramentas()
+        todas += importar("cerebro.root_cliente", "criar_ferramentas_root", {**c, **c.get("root", {})}) or []
+        unicas: dict[str, Ferramenta] = {}
+        for f in todas:
+            if unicas.setdefault(f.nome, f) is not f:
+                log.error("ferramenta repetida ignorada: %s", f.nome)
+        log.info("%d ferramentas", len(unicas))
+        return list(unicas.values())
+
+    async def _ligar_voz(self, voz: Voz) -> None:
+        try:
+            if self.estados.mudo:       # antes de iniciar: mudo não abre o microfone nem por um instante
+                await voz.mudo(True)
+            await voz.iniciar(self)
+            self.saida.voz = voz
+        except Exception as e:
+            log.error("a voz não iniciou: %s: %s", type(e).__name__, e)
+            self.voz = None
+            self.errar("A voz não iniciou. O texto continua funcionando")
+
+    async def encerrar(self) -> None:
+        self.confirmacoes.recusar_todas()
+        # A lista de tarefas em andamento fica no disco: no próximo início, aparecem interrompidas.
+        self.gerente.congelar()
+        await self.maestro.parar()
+        await self.gerente.cancelar_todas()
+        for t in [*self._servicos, *self._soltas]:
+            t.cancel()
+        await asyncio.gather(*self._servicos, *self._soltas, return_exceptions=True)
+        for r in self._relogios.values():
+            r.cancel()
+        for peca in (self.relogios, self.voz, self._conexoes, self._ollama):
+            if peca:
+                try:
+                    async with asyncio.timeout(5):
+                        await peca.encerrar()
+                except Exception as e:
+                    log.error("encerramento incompleto: %s", type(e).__name__)
+        await self.servidor.encerrar()
+
+    def _servico(self, c: Coroutine) -> None:
+        t = asyncio.create_task(c)
+        t.add_done_callback(self._servico_caiu)
+        self._servicos.append(t)
+
+    @staticmethod
+    def _servico_caiu(t: asyncio.Task) -> None:
+        if not t.cancelled() and (e := t.exception()):
+            log.critical("um serviço interno parou: %s", type(e).__name__)
+
+    def _fazer(self, c: Coroutine) -> None:
+        """Dispara algo curto sem esperar."""
+        t = asyncio.create_task(c)
+        self._soltas.add(t)
+
+        def fim(t: asyncio.Task) -> None:
+            self._soltas.discard(t)
+            if not t.cancelled() and (e := t.exception()):
+                log.error("ação interna falhou: %s", type(e).__name__)
+        t.add_done_callback(fim)
+
+    def _daqui_a(self, nome: str, segundos: float, acao: Callable[[], None]) -> None:
+        """Um relógio por nome: marcar de novo substitui o anterior."""
+        self._parar_relogio(nome)
+        self._relogios[nome] = asyncio.get_running_loop().call_later(segundos, acao)
+
+    def _parar_relogio(self, nome: str) -> None:
+        if r := self._relogios.pop(nome, None):
+            r.cancel()
+
+    # ── mensagens do card ──
+
+    def _receber(self, msg: dict, cliente: Cliente) -> None:
+        ligado = msg.get("ligado") is True
+        match msg["t"]:
+            case "sincronizar":
+                self._sincronizar(cliente)
+            case "pedido":
+                if isinstance(msg.get("texto"), str):
+                    self.pedir(msg["texto"], por_voz=False)
+            case "resposta":
+                self.confirmacoes.responder(msg.get("id"), msg.get("ok"))
+            case "cancelar":
+                self._fazer(self.gerente.cancelar(str(msg.get("id"))))
+            case "mudo":
+                self._fazer(self.mudar_mudo(ligado))
+            case "falar":
+                if self.voz:
+                    self._fazer(self.voz.falar_segurando(ligado))
+                elif ligado:
+                    self.errar("A voz não está disponível. Escreva o pedido")
+            case "parar_fala":
+                self._fazer(self.saida.calar())
+            case "fechar":
+                self._fazer(self.saida.calar())
+                self._parar_relogio("resposta")
+                self._por_voz = False       # fechou: não abre a janela de conversa
+                self.estados.mudar(respondendo=False)
+            case "acao_erro":
+                self._limpar_erro()
+                if not self.maestro.tentar_de_novo() and self.vigia:
+                    self.vigia.tentar_agora()
+            case "relogio":
+                self.relogios.mandar(msg.get("id"), msg.get("acao"))
+            case "parar_tudo":
+                self._fazer(self._responder_feito(self.parar_tudo(), cliente, msg["t"]))
+            case "nova_conversa":
+                self.maestro.esquecer()
+                cliente.enviar({"t": "feito", "de": msg["t"]})
+            case "apagar_historico":
+                self.historico.apagar()
+                self.maestro.esquecer()
+                cliente.enviar({"t": "feito", "de": msg["t"]})
+            case outro:
+                log.warning("mensagem desconhecida ignorada: %.30r", outro)
+
+    @staticmethod
+    async def _responder_feito(acao: Coroutine, cliente: Cliente, de: str) -> None:
+        await acao
+        cliente.enviar({"t": "feito", "de": de})
+
+    def _sincronizar(self, cliente: Cliente) -> None:
+        """Tudo para o card se desenhar do zero. O `ola` na frente manda esquecer o que ele tinha."""
+        mensagens = [{"t": "ola", "v": VERSAO_PROTOCOLO}]
+        mensagens += self.relogios.mensagens()
+        mensagens += [t.mensagem() for t in self.gerente.tarefas.values()]
+        mensagens += self.saida.mensagens()
+        if self._erro:
+            mensagens.append(self._erro)
+        if self.confirmacoes.pendente:
+            mensagens.append(self.confirmacoes.pendente)
+        mensagens += [{"t": "fala", "ligado": self._falando}, self.estados.mensagem()]
+        if self._parcial:
+            mensagens.append({"t": "parcial", "texto": self._parcial})
+        for m in mensagens:
+            cliente.enviar(m)
+
+    # ── ações ──
+
+    def pedir(self, texto: str, *, por_voz: bool) -> None:
+        log.info("pedido por %s, %d caracteres", "voz" if por_voz else "texto", len(texto))     # nunca o conteúdo
+        self._por_voz = por_voz
+        self._limpar_erro()
+        if self.estados.janela and self.voz and not por_voz:
+            self._fazer(self.voz.abrir_janela(0))       # escreveu em vez de falar: não precisa mais ouvir
+        self._fechar_janela()
+        self._parar_relogio("resposta")
+        self.estados.mudar(respondendo=False, ouvindo=False)
+        if self.saida.dizendo or self._falando:
+            self._fazer(self.saida.calar())
+        self.maestro.pedir(texto, por_voz=por_voz)
+
+    async def parar_tudo(self) -> None:
+        """Cancela tarefas e ferramentas em uso, recusa confirmações, cala e corta o microfone.
+        Cronômetros continuam."""
+        self.confirmacoes.recusar_todas()
+        await asyncio.gather(self.mudar_mudo(True), self.saida.calar(), self.maestro.parar(),
+                             self.gerente.cancelar_todas(), return_exceptions=True)
+        self.estados.mudar(respondendo=False, ouvindo=False, percebeu=False)
+
+    async def mudar_mudo(self, ligado: bool) -> None:
+        if self.voz:
+            await self.voz.mudo(ligado)
+        if ligado:
+            self._fechar_janela()
+            self._parou_de_ouvir()
+            self.onda([], False)
+        self.estados.mudar(mudo=ligado, **({"percebeu": False} if ligado else {}))
+        try:
+            gravar_privado(self._arquivo_estado, json.dumps({"mudo": ligado}))
+        except OSError as e:
+            log.error("não deu para guardar o mudo: %s", type(e).__name__)
+
+    def _ler_mudo(self) -> bool:
+        try:
+            return json.loads(self._arquivo_estado.read_text("utf-8")).get("mudo") is True
+        except FileNotFoundError:
+            return False
+        except (OSError, ValueError, AttributeError):
+            return True     # na dúvida, microfone fechado
+
+    def errar(self, texto: str, acao: str = "") -> None:
+        self._erro = {"t": "erro", "texto": texto, "acao": acao}
+        self._erro_do_microfone = False
+        self.servidor.transmitir(self._erro)
+        self.estados.mudar(erro=True)
+        self._daqui_a("erro", ERRO_NA_TELA, self._limpar_erro)
+
+    def _limpar_erro(self) -> None:
+        self._parar_relogio("erro")
+        self._erro = None
+        self.estados.mudar(erro=False)
+
+    async def _modelo_voltou(self) -> None:
+        self._limpar_erro()
+        if not self.maestro.tentar_de_novo(mais_novo_que=REFAZER_ATE) and self._ollama \
+                and self.config["modelo"]["aquecer"]:
+            self._fazer(self._ollama.aquecer())
+
+    # ── mudanças internas ──
+
+    def _atualizar(self) -> None:
+        self.estados.mudar(pensando=self.maestro.pensando, trabalhando=bool(self.gerente.ativas()))
+
+    def _saida_mudou(self) -> None:
+        if self.saida.em_curso:
+            self._parar_relogio("resposta")
+            self.estados.mudar(respondendo=not self.saida.atual.discreta)
+            return
+        self._descansar()
+
+    def _descansar(self) -> None:
+        """Resposta completa: dá tempo de ler e, se foi por voz, abre a janela de conversa."""
+        r = self.saida.atual
+        if self.saida.em_curso or not r:
+            return
+        if self.saida.dizendo:          # `falando(False)` volta aqui; o relógio cobre uma voz que não avisa
+            self._daqui_a("fala", FALA_MAXIMA, lambda: self.falando(False))
+            return
+        self._daqui_a("resposta", max(10, min(60, len(r.texto) / 12)),
+                      lambda: self.estados.mudar(respondendo=False))
+        segundos = self.config["voz"]["janela_s"]
+        if self._por_voz and self.voz and segundos > 0 and not self.estados.mudo and not self.maestro.atendimentos \
+                and not self.estados.janela and not self.estados.ativo("ouvindo"):
+            self.estados.mudar(janela=True)
+            self._fazer(self.voz.abrir_janela(segundos))
+            self._daqui_a("janela", segundos, self._fechar_janela)
+
+    def _fechar_janela(self) -> None:
+        self._parar_relogio("janela")
+        self.estados.mudar(janela=False)
+
+    def _confirmando(self, ligado: bool) -> None:
+        self.estados.mudar(confirmar=ligado)
+        if ligado and self._por_voz:
+            self.saida.dizer("Preciso da sua autorização no card.")
+
+    def _acabou_o_tempo(self, frase: str) -> None:
+        """A pessoa pediu este aviso: aparece e é falado, menos no mudo. Não abre a janela de conversa."""
+        self._por_voz = False
+        r = self.saida.nova(por_voz=not self.estados.mudo)
+        r.acrescentar(frase)
+        r.terminar()
+
+    def _pausa(self) -> bool:
+        """Dá para falar sem atropelar ninguém?"""
+        ocupado = any(map(self.estados.ativo, ("confirmar", "ouvindo", "percebeu")))
+        return not (ocupado or self.maestro.atendimentos or self.saida.em_curso or self.saida.dizendo
+                    or self._falando or self.estados.janela) \
+            and time.monotonic() - self.saida.fim > PAUSA_ANTES_DE_AVISAR
+
+    # ── o que a voz percebe (OuvinteVoz). Nada daqui chega às confirmações. ──
+
+    def onda(self, bandas: list[float], voz: bool) -> None:
+        self.servidor.transmitir({"t": "onda", "b": [round(float(b), 3) for b in bandas], "voz": bool(voz)})
+
+    def percebeu(self, falando: bool) -> None:
+        self.estados.mudar(percebeu=falando)
+
+    def ativou(self) -> None:
+        self._parcial = ""
+        self._fechar_janela()
+        self._limpar_erro()
+        self.maestro.interromper()
+        self._fazer(self.saida.calar())
+        self.estados.mudar(ouvindo=True)
+        self._daqui_a("ouvindo", OUVINDO_MAXIMO, self.desistiu)
+
+    def parcial(self, texto: str) -> None:
+        self._parcial = texto
+        self.servidor.transmitir({"t": "parcial", "texto": texto})
+
+    def frase(self, texto: str) -> None:
+        self._parou_de_ouvir()
+        if texto.strip():
+            self.pedir(texto, por_voz=True)
+
+    def desistiu(self) -> None:
+        self._fechar_janela()
+        self._parou_de_ouvir()
+
+    def _parou_de_ouvir(self) -> None:
+        self._parar_relogio("ouvindo")
+        self._parcial = ""
+        self.estados.mudar(ouvindo=False)
+
+    def falando(self, ligado: bool) -> None:
+        self._parar_relogio("fala")
+        if ligado != self._falando:
+            self._falando = ligado
+            self.servidor.transmitir({"t": "fala", "ligado": ligado})
+        if not ligado:
+            self.saida.dizendo = False
+            self._descansar()
+
+    def interrompido(self) -> None:
+        """Falou por cima: a voz já está gravando a frase, e depois vem `frase` ou `desistiu`."""
+        self.ativou()
+
+    def microfone(self, disponivel: bool, motivo: str) -> None:
+        if disponivel:
+            if self._erro_do_microfone:
+                self._limpar_erro()
+        elif not self.estados.mudo:
+            self.errar(motivo or "Microfone desconectado. O texto continua funcionando")
+            self._erro_do_microfone = True
+
+
+async def rodar(config: dict[str, dict[str, Any]]) -> None:
+    cerebro = Cerebro(config, pasta_socket=cfg.pasta_socket(), pasta_estado=cfg.pasta_estado())
+    fim = asyncio.Event()
+    for sinal in (signal.SIGTERM, signal.SIGINT):
+        asyncio.get_running_loop().add_signal_handler(sinal, fim.set)
+    await cerebro.iniciar()
+    log.info("pronto")
+    try:
+        await fim.wait()
+    finally:
+        await cerebro.encerrar()

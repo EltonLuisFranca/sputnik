@@ -77,3 +77,9 @@ Pedidos do usuário em 28/12/2026. `cerebro/relogio.py` guarda a hora de início
 | faster-whisper small, CPU | 1.097 ms | 22,8% |
 | faster-whisper medium, CPU | 3.508 ms | 17,4% |
 | faster-whisper turbo, CPU | 4.680 ms | 10,5% |
+
+## Ordens de conversa e ajustes
+
+- O card ou a linha de comando podem mandar `{"t":"nova_conversa"}` e `{"t":"apagar_historico"}`. As duas, e também `parar_tudo`, respondem `{"t":"feito","de":"..."}`.
+- `estado` traz `janela: true` enquanto dá para continuar falando sem chamar o assistente.
+- Ajustes das ferramentas ficam em `[ferramentas]` e os de root em `[root]`, no `config.toml`.
