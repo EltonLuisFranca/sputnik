@@ -36,7 +36,6 @@ Rectangle {
             return estado;
         return modelo.mudo ? "mudo" : "repouso";
     }
-    onEstadoChanged: if (estado === "respondendo") aberto = true
 
     // ── tamanho ──
     readonly property var alvo: {
@@ -124,10 +123,12 @@ Rectangle {
         if (!aceitaTeclado)
             return;
         comTeclado = true;
-        if (vista === "painel")
+        if (vista === "painel") {
+            aberto = true;   // em uso: não fecha sozinho quando a resposta termina
             campo.forceActiveFocus();
-        else
+        } else {
             confirmar.forceActiveFocus();
+        }
     }
     function abrirCampo() {
         aberto = true;
@@ -235,7 +236,7 @@ Rectangle {
         Rectangle {
             anchors.centerIn: parent
             width: 8; height: 8; radius: 4
-            color: card.destaque
+            color: card.modelo.ligado ? card.destaque : card.apagado
             opacity: card.reduzir ? 0.8 : 0.6 + 0.35 * Math.sin(card.tempo * 1.6)
         }
     }
@@ -389,6 +390,22 @@ Rectangle {
                 anchors { left: parent.left; verticalCenter: parent.verticalCenter }
                 onEscolhida: tid => painel.tarefaAberta = painel.tarefaAberta === tid ? "" : tid
             }
+            // Voz do assistente: outra cor e outra forma, para não confundir com a da pessoa.
+            Row {
+                anchors { left: parent.left; leftMargin: card.modelo.tarefas.count * 26; verticalCenter: parent.verticalCenter }
+                spacing: 4
+                visible: card.modelo.falando
+                Repeater {
+                    model: 5
+                    Rectangle {
+                        required property int index
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 6; height: 6; radius: 3
+                        color: "#a06bff"
+                        scale: card.reduzir ? 1 : 0.7 + 0.5 * Math.max(0, Math.sin(card.tempo * 7 - index * 0.9))
+                    }
+                }
+            }
             Row {
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 spacing: 8
@@ -507,7 +524,7 @@ Rectangle {
                 font { family: card.fonte; pixelSize: 14 }
                 onAccepted: {
                     const t = text.trim();
-                    if (!t)
+                    if (!t || !card.modelo.ligado)
                         return;
                     card.modelo.enviar({ t: "pedido", texto: t });
                     text = "";
@@ -523,7 +540,7 @@ Rectangle {
             Text {
                 anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
                 visible: campo.text === ""
-                text: "Pergunte ou peça algo"
+                text: card.modelo.ligado ? "Pergunte ou peça algo" : "O Sputnik está desligado"
                 color: card.apagado
                 font { family: card.fonte; pixelSize: 14 }
             }

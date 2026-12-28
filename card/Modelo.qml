@@ -18,6 +18,8 @@ Scope {
     property string erroTexto: ""
     property string erroAcao: ""
     property alias tarefas: listaTarefas
+    property bool falando: false        // o assistente está falando
+    property bool ligado: true          // há cérebro do outro lado
 
     readonly property var estados: ["repouso", "percebeu", "ouvindo", "pensando", "trabalhando",
         "respondendo", "confirmar", "erro"]
@@ -40,7 +42,18 @@ Scope {
 
     function receber(msg) {
         switch (msg.t) {
-        case "ola":
+        case "ola":   // o cérebro vai mandar tudo de novo: esquece o que havia
+            listaTarefas.clear();
+            respostaId = resposta = parcial = erroTexto = erroAcao = "";
+            fontes = [];
+            bandas = [];
+            respostaPronta = true;
+            confirmacao = null;
+            break;
+        case "fala":
+            falando = !!msg.ligado;
+            break;
+        case "feito":   // recibo para o terminal
             break;
         case "estado":
             if (estados.indexOf(msg.estado) < 0) {

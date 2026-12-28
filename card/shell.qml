@@ -87,6 +87,43 @@ ShellRoot {
 
     Modelo { id: dados }
 
+    // ── cérebro ──
+    // Se um dos dois cair, o card tenta de novo sozinho e pede tudo do zero ao voltar.
+    Socket {
+        id: cerebro
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/sputnik/cerebro.sock"
+        connected: !raiz.teste
+        parser: SplitParser { onRead: linha => dados.receberTexto(linha) }
+        onConnectionStateChanged: {
+            dados.ligado = connected;
+            if (connected) {
+                write(JSON.stringify({ t: "sincronizar" }) + "\n");
+                flush();
+            } else {
+                dados.receber({ t: "ola" });
+                dados.falando = false;
+                dados.estado = "repouso";
+            }
+        }
+    }
+    Timer {
+        interval: 2000
+        repeat: true
+        running: !raiz.teste && !cerebro.connected
+        triggeredOnStart: true
+        onTriggered: { dados.ligado = false; cerebro.connected = true; }
+    }
+    Connections {
+        target: dados
+        enabled: !raiz.teste
+        function onEnviar(msg) {
+            if (!cerebro.connected)
+                return;
+            cerebro.write(JSON.stringify(msg) + "\n");
+            cerebro.flush();
+        }
+    }
+
     LazyLoader {
         active: raiz.teste
         component: Simulador { modelo: dados }
@@ -100,7 +137,7 @@ ShellRoot {
         function mudo(): void { dados.alternarMudo(); }
         function monitor(): void { raiz.proximoMonitor(); }
         function situacao(): string {
-            return JSON.stringify({ vista: card.vista, estado: dados.estado, mudo: dados.mudo,
+            return JSON.stringify({ vista: card.vista, estado: dados.estado, mudo: dados.mudo, ligado: dados.ligado,
                 monitor: raiz.tela ? raiz.tela.name : "", x: Math.round(card.x), y: Math.round(card.y),
                 l: Math.round(card.width), a: Math.round(card.height), teclado: card.comTeclado });
         }
