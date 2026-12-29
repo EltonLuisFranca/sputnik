@@ -23,6 +23,7 @@ from .caminhos import _PASTAS_SECRETAS, casa, e_segredo, resolver
 from .comandos import _SYSTEMCTL_LEITURA, ROOT
 from .comum import objeto, texto
 from .processos import rodar
+from .projetos import procurar_projeto, projetos
 
 LIMITE_S = 40
 SAIDA = 3000
@@ -199,6 +200,9 @@ async def _investigar(args: dict[str, Any], ctx: Contexto) -> Resultado:
     if e_segredo(pasta):
         raise ErroDeFerramenta(f"Não dá para usar a pasta {pasta}.")
     avisos: list[str] = []
+    if not os.path.isdir(pasta) and (projeto := procurar_projeto(str(args.get("pasta")))) and not e_segredo(projeto):
+        pasta = projeto
+        avisos.append(f"[rodei em {pasta}]")
     if not os.path.isdir(pasta):    # o modelo escreve "pasta pessoal", ou um nome que ouviu
         pasta = casa()
         if "pessoal" not in str(args.get("pasta")):
@@ -259,6 +263,7 @@ def criar(config: dict[str, Any]) -> list[Ferramenta]:
         pastas = sorted((p.name for p in casa().iterdir() if p.is_dir() and not p.name.startswith(".")), key=str.casefold)
     except OSError:
         pastas = []
+    onde = ", ".join(p.curta for p in projetos())[:900]
     return [Ferramenta(
         nome="investigar",
         descricao="Roda um comando de terminal só para olhar: achar arquivos, ler registros, ver processos, serviços, "
@@ -269,6 +274,7 @@ def criar(config: dict[str, Any]) -> list[Ferramenta]:
             "comando": {"type": "string", "description": "Linha de bash, com | se quiser. Limite a saída com head ou grep. "
                         "Ex.: rg -il erro ~/Projects | head"},
             "pasta": {"type": "string", "description": "Onde rodar. Vazio: pasta pessoal"
-                      + (f", que tem {', '.join(pastas)[:300]}" if pastas else "")},
+                      + (f", que tem {', '.join(pastas)[:300]}" if pastas else "")
+                      + (f". Projetos: {onde}" if onde else "")},
         }, ["contar", "comando"]),
         executar=_investigar, risco=Risco.LEITURA, grupo="sistema", limite_s=LIMITE_S + 25)]

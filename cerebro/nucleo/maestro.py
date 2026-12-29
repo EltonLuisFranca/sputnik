@@ -52,10 +52,13 @@ SOBRE = {
                   "sentido e se responde; se não, tente outro caminho. Só afirme o que o resultado "
                   "mostra; se não achou, diga isso e ofereça chamar o Claude. Conserto que muda algo: conte o que faria. "
                   "Exemplos: por que um serviço falhou: systemctl status NOME, depois journalctl -u NOME -n 30. Onde algo "
-                  "está no código: rg -il palavra ~/Projects/NOME | head -20, depois sed -n 1,60p ARQUIVO. Mudanças não "
-                  "salvas no git: for d in ~/Projects/*/; do echo $d $(git -C $d status -s 2>/dev/null | wc -l); done",
-    "chamar_claude": "- Programação ou análise longa: entregue a chamar_claude, com o pedido bem detalhado, porque ele "
-                     "não vê esta conversa.",
+                  "está no código: rg -il palavra . | head -20 na pasta do projeto, depois sed -n 1,60p ARQUIVO. Mudanças não "
+                  "salvas no git: fd -H -d 4 -t d '^\\.git$' ~ | while read -r g; do echo \"${g%/.git/} $(git -C \"${g%/.git/}\" status -s | wc -l)\"; done | grep -v ' 0$'",
+    "abrir_claude": "- Mexer em código ou num projeto (melhorar, criar, consertar), ou \"abre o Claude Code e pede para ele...\": "
+                    "use abrir_claude, com o nome do projeto e o pedido da pessoa. Você não programa nem procura a pasta. "
+                    "\"Cloud Code\" é como a voz escreve Claude Code: é o programa, não um projeto. Se ela não disse o que "
+                    "pedir a ele, pergunte.",
+    "chamar_claude": "- Só para o Claude responder ou analisar algo sem abrir terminal: chamar_claude.",
     "buscar_acao": "- Dados e serviços da própria pessoa: ache a ação com buscar_acao e depois use usar_acao.",
 }
 

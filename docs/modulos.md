@@ -34,7 +34,9 @@ A confirmação chega antes do `estado` "confirmar". Quem aplica a prioridade do
 
 Pedido do usuário em 28/12/2026: o modelo local é o assistente. Quando a tarefa é complexa, ele a detalha e entrega ao Claude Code instalado na máquina.
 
-- Ferramenta `chamar_claude(tarefa, pasta, continuar)`, grupo `claude`, demorada, sempre em tarefa de fundo.
+- `abrir_claude(projeto, tarefa, tela)` é o caminho normal desde 29/12/2026, a pedido do usuário: abre o Claude Code num terminal, na pasta do projeto, já com o pedido. É o Claude da pessoa, com as configurações e permissões dela, e ela acompanha por lá. O card confirma uma vez o projeto e o texto; sem pedido, só abre. O texto passa por um arquivo em `$XDG_RUNTIME_DIR`, apagado ao ser lido. O Sputnik não fica sabendo quando termina.
+- `cerebro/ferramentas/projetos.py` acha o projeto pelo nome falado: procura pastas de projeto até três níveis abaixo da pessoal e compara pelo som, porque a transcrição escreve nome próprio de ouvido. Empate vira pergunta. Também vale para `abrir`, `investigar` e `chamar_claude`.
+- Os itens abaixo são do segundo plano, sem terminal: `chamar_claude(tarefa, pasta, continuar)`, grupo `claude`, demorada, sempre em tarefa de fundo.
 - Usa a internet e a conta do usuário no Claude. Antes de enviar, o card mostra o **texto inteiro** que vai e a pasta. Risco `muda`, então pode ser liberada pelo usuário, menos com conteúdo externo no contexto.
 - O que o Claude Code quiser fazer além de ler passa pelo card, com a ação exata. Nunca usar o modo que ignora permissões.
 - Root continua só pelo executor.

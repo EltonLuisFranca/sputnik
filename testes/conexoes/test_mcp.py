@@ -147,7 +147,7 @@ async def test_fora_do_ar_nao_derruba_e_volta(falso, ctx, tmp_path):
         "morto": {"url": "http://127.0.0.1:1/mcp"}, "loja": {"url": falso.url}, "ruim": {"x": 1},
     }})
     await c.iniciar()
-    claude, buscar, usar_ = c.ferramentas()
+    _, claude, buscar, usar_ = c.ferramentas()
     assert buscar.parametros["properties"]["servidor"]["enum"] == ["morto", "loja"]
     with pytest.raises(ErroDeFerramenta, match="fora do ar"):
         await buscar.executar({"servidor": "morto", "o_que": "x"}, ctx)
@@ -162,7 +162,7 @@ async def test_token_recusado_e_nao_vaza(falso, ctx, tmp_path, caplog):
     (tmp_path / "cofre" / "loja").write_text("chave-errada")
     c = criar_conexoes({"mcp": {"loja": {"url": falso.url}}})
     with pytest.raises(ErroDeFerramenta, match="não aceitou a chave") as erro:
-        await c.ferramentas()[1].executar({"o_que": "x"}, ctx)
+        await c.ferramentas()[2].executar({"o_que": "x"}, ctx)
     await c.encerrar()
     assert "chave-errada" not in caplog.text + str(erro.value)
 
@@ -170,7 +170,7 @@ async def test_token_recusado_e_nao_vaza(falso, ctx, tmp_path, caplog):
 async def test_http_so_na_propria_maquina(ctx):
     c = criar_conexoes({"mcp": {"x": {"url": "http://exemplo.com/mcp"}}})
     with pytest.raises(ErroDeFerramenta, match="https://"):
-        await c.ferramentas()[1].executar({"o_que": "x"}, ctx)
+        await c.ferramentas()[2].executar({"o_que": "x"}, ctx)
 
 
 async def test_cofre(tmp_path, monkeypatch):

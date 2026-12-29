@@ -29,6 +29,7 @@ from cerebro.contratos import (
     Risco,
 )
 from cerebro.ferramentas.programas import achar_comando
+from cerebro.ferramentas.projetos import procurar_projeto
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +80,8 @@ def validar_pasta(texto: str) -> Path:
     if not texto or not texto.strip():
         raise ErroDeFerramenta("Diga em qual pasta o Claude deve trabalhar, com o caminho completo.")
     pasta = (_HOME / Path(texto.strip()).expanduser()).resolve()
+    if not pasta.is_dir() and (projeto := procurar_projeto(texto)):
+        pasta = projeto.resolve()
     if not pasta.is_dir():
         raise ErroDeFerramenta(f"A pasta {pasta} não existe.")
     if _HOME.resolve().is_relative_to(pasta):
@@ -104,9 +107,8 @@ class ClaudeCode:
         return Ferramenta(
             nome="chamar_claude",
             descricao=(
-                "Entrega uma tarefa complexa ao Claude Code, um assistente mais forte que lê e altera "
-                "arquivos, programa e pesquisa. Use para código, projetos, análise longa ou quando "
-                "você não der conta. Escreva a tarefa completa: ele não vê esta conversa."
+                "Pergunta algo ao Claude em segundo plano, sem abrir terminal, e conta a resposta depois. Para "
+                "análise longa ou o que você não souber. Escreva completo: ele não vê esta conversa."
             ),
             parametros={
                 "type": "object",
@@ -118,7 +120,7 @@ class ClaudeCode:
                     },
                     "pasta": {
                         "type": "string",
-                        "description": "Caminho completo da pasta de trabalho. Dispensável ao continuar.",
+                        "description": "Nome do projeto, ou caminho da pasta. Dispensável ao continuar.",
                     },
                     "continuar": {
                         "type": "string",
@@ -202,7 +204,7 @@ class ClaudeCode:
 
     # --- processo ---------------------------------------------------------------------------
 
-    def _achar_executavel(self) -> str:
+    def executavel(self) -> str:
         candidatos = [self._executavel and str(Path(self._executavel).expanduser())]
         if not self._executavel:
             candidatos = [achar_comando("claude")]
@@ -252,7 +254,7 @@ class ClaudeCode:
 
     async def _executar(self, args: dict[str, Any], ctx: Contexto) -> Resultado:
         texto, pasta, sessao = self._preparar(args)
-        executavel = self._achar_executavel()
+        executavel = self.executavel()
         marca = uuid.uuid4().hex
         ctx.informar("Chamando o Claude", None)
         try:

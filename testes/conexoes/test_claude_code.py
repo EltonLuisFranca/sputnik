@@ -18,7 +18,7 @@ def pasta(tmp_path):
 
 @pytest.fixture
 def ferramenta():
-    return criar_conexoes({}).ferramentas()[0]
+    return next(f for f in criar_conexoes({}).ferramentas() if f.nome == "chamar_claude")
 
 
 def registro(tmp_path):
@@ -124,7 +124,7 @@ async def test_erros_claros(ferramenta, pasta, ctx, monkeypatch, nome, trecho):
 
 
 async def test_nao_instalado(pasta, ctx):
-    f = criar_conexoes({"claude": {"executavel": "/nao/existe"}}).ferramentas()[0]
+    f = criar_conexoes({"claude": {"executavel": "/nao/existe"}}).ferramentas()[1]
     with pytest.raises(ErroDeFerramenta, match="não está instalado"):
         await f.executar({"tarefa": "x", "pasta": str(pasta)}, ctx)
 
@@ -164,7 +164,7 @@ async def test_cancelar_encerra_os_filhos(ferramenta, pasta, ctx, monkeypatch):
 
 async def test_limite_de_tempo(pasta, ctx, monkeypatch):
     cenario(monkeypatch, "preso")
-    f = criar_conexoes({"claude": {"limite_min": 0.01}}).ferramentas()[0]
+    f = criar_conexoes({"claude": {"limite_min": 0.01}}).ferramentas()[1]
     antes = set(vivos())
     with pytest.raises(ErroDeFerramenta, match="passou do limite"):
         await f.executar({"tarefa": "x", "pasta": str(pasta)}, ctx)

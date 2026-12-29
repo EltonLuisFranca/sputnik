@@ -21,6 +21,7 @@ from .internet import mesma_url
 from .janelas import Janela, Tela, abertas, achar_tela, do_programa, focar, mover
 from .processos import rodar
 from .programas import _NAVEGADOR, Programa, junto, procurar_programa, programa_de_terminal, programa_do_apelido, simples
+from .projetos import procurar_projeto
 from .rede import conferir_url
 
 # Abrir um destes executaria código. Arquivo baixado nunca é executado.
@@ -48,7 +49,7 @@ async def _lancar(comando: list[str], nome: str, pasta: Path | None = None) -> N
     unidade = f"sputnik-app-{re.sub(r'[^A-Za-z0-9]+', '-', nome)[:40].strip('-') or 'alvo'}-{uuid.uuid4().hex[:8]}"
     ambiente = [f"--setenv={v}" for v in _SESSAO if os.environ.get(v)]
     saida = await rodar(
-        ["systemd-run", "--user", "--quiet", "--collect", f"--unit={unidade}", "--slice=app.slice",
+        ["systemd-run", "--user", "--quiet", "--collect", f"--unit={unidade}", "--expand-environment=no", "--slice=app.slice",
          "--property=Type=exec", "--property=ExitType=cgroup", f"--working-directory={pasta or Path.home()}",
          "--description=Aberto pelo Sputnik", *ambiente, "--", *comando],
         limite_s=10)
@@ -147,6 +148,11 @@ async def _planejar(alvo: str, com: Programa | None, ctx: Contexto) -> Plano:
         for nome in (Path(os.environ.get("TERMINAL", "")).name, *_TERMINAIS):
             if nome and (programa := procurar_programa(nome)[0]):
                 return _do_programa(programa)
+    # "Abre o projeto tal", "abre tal no VS Code": o nome é de uma pasta, onde quer que ela esteja.
+    if (com and junto(apelido) not in _SITES or re.search(r"\b(?:projeto|repositorio)\b", apelido)) \
+            and not os.path.exists(resolver(alvo) if not alvo.startswith("~") or alvo[1:2] in ("", "/") else "/") \
+            and (projeto := procurar_projeto(alvo)):
+        alvo = str(projeto)
     if not alvo.startswith(("/", "~")):
         # "Claude" sozinho é o site; com "Code", ou pedindo um terminal, é o programa.
         pelo_terminal = com is not None and "terminal" in com.assuntos
