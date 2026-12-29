@@ -18,6 +18,7 @@ from typing import Any
 from urllib.parse import quote_plus, urlsplit
 
 from cerebro.contratos import Contexto, ErroDeFerramenta, Ferramenta, PedidoConfirmacao, Resultado, Risco
+from cerebro.ferramentas import janelas
 from cerebro.ferramentas.acoes import _SITES
 from cerebro.ferramentas.comum import objeto, opcao, texto, visivel
 from cerebro.ferramentas.janelas import abertas, achar_tela, focar, mover
@@ -64,6 +65,7 @@ class Navegador:
 
     async def iniciar(self) -> None:
         """Escuta a extensão. Sem isso, só existe o motor de reserva."""
+        janelas.navegador_proprio = lambda: self._motor.vivo
         if self._usar != "chrome":
             await self._extensao.escutar()
 

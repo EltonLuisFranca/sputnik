@@ -6,6 +6,7 @@ import asyncio
 import difflib
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Any
@@ -14,11 +15,13 @@ from cerebro.contratos import Contexto, ErroDeFerramenta, Ferramenta, PedidoConf
 
 from .comum import objeto, opcao, texto, visivel
 from .processos import rodar
-from .programas import Programa, junto, nome_do_programa, procurar_programa, programa_do_apelido, simples
+from .programas import _NAVEGADOR, Programa, junto, nome_do_programa, procurar_programa, programa_do_apelido, simples
 
 _ATUAL = {"", "janela", "atual", "janela atual", "esta", "essa", "isso", "esta janela", "essa janela"}
 _PASTA = re.compile(r"^(?:a |as |o |os )?(?:pasta|pastas|diretorio)\b(?: (?:de|da|do|dos|das))? ?")
 _ARTIGO = re.compile(r"^(?:a |o |as |os )?(?:janela |site |pagina |aba )?(?:de |da |do )?")
+# O Sputnik está com a janela de navegador dele aberta? "Fecha o navegador" pode ser ela ou a da pessoa.
+navegador_proprio: Callable[[], bool] = lambda: False
 
 
 @dataclass(frozen=True)
@@ -150,6 +153,9 @@ async def _janela(args: dict[str, Any], ctx: Contexto, apelidos: dict[str, Any])
         raise ErroDeFerramenta("Não consegui ver as janelas abertas.")
     if acao == "listar":
         return _listar(janelas)
+    if acao == "fechar" and simples(_ARTIGO.sub("", re.sub(r"\b(?:sua|seu|tua|teu)\b ?", "", simples(alvo)))) in _NAVEGADOR and navegador_proprio():
+        raise ErroDeFerramenta("Nada foi fechado: há dois navegadores abertos. Se a pessoa disse \"sua janela\", chame agora navegar com acao "
+                               "fechar, que fecha a do Sputnik. Se não disse qual, pergunte só: \"Fecho o meu navegador ou o seu?\"")
     certas, pelo_titulo = await achar(janelas, alvo)
     if not certas:
         programas = ", ".join(sorted({visivel(j.classe) for j in janelas})) or "nenhum"
