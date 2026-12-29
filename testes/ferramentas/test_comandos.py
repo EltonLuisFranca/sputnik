@@ -186,7 +186,7 @@ async def test_filho_esquecido_no_fundo(bancada):
 def test_contrato():
     ferramentas = criar_ferramentas({})
     nomes = {f.nome for f in ferramentas}
-    assert nomes == {"pesquisar", "ler_pagina", "info_sistema", "midia", "buscar_arquivos", "ler_arquivo",
+    assert nomes == {"pesquisar", "ler_pagina", "info_sistema", "aparelho_de_som", "midia", "buscar_arquivos", "ler_arquivo",
                      "escrever_arquivo", "abrir", "area_de_transferencia", "janela", "executar"}
     for f in ferramentas:
         assert len(f.descricao) < 200 and f.grupo in {"internet", "sistema", "arquivos", "acoes"}
