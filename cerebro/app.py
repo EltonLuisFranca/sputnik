@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from cerebro import config as cfg
+from cerebro import visao
 from cerebro.anotacoes import Anotacoes
 from cerebro.capacidades import contar, perguntou
 from cerebro.capacidades import ferramenta as o_que_eu_faco
@@ -22,11 +23,12 @@ from cerebro.ditado import Ditado, quer_ditar
 from cerebro.ferramentas.copiados import Copiados
 from cerebro.ferramentas.processos import rodar as rodar_programa
 from cerebro.ferramentas.programas import simples
+from cerebro.navegador import Navegador
 from cerebro.nucleo.contexto import limite_de_contexto
 from cerebro.nucleo.estados import Estados
 from cerebro.nucleo.historico import Historico
 from cerebro.nucleo.maestro import Maestro
-from cerebro.nucleo.modelo import Modelo, Ollama
+from cerebro.nucleo.modelo import ErroDoModelo, Modelo, Ollama, ServidorForaDoAr
 from cerebro.nucleo.placa import Placa
 from cerebro.nucleo.politica import Confirmacoes, Executor
 from cerebro.nucleo.resposta import Saida
@@ -96,7 +98,7 @@ class Cerebro:
                                  corte=config["tarefas"]["corte_resultado"], mostrar=enviar,
                                  acompanhar=self._acompanhar)
         folga = config["modelo"]["folga_da_placa_mb"]
-        placa = Placa(folga) if folga else None
+        placa = self._placa = Placa(folga) if folga else None
         self._ollama: Ollama | None = None
         self.vigia: Vigia | None = None
         if modelo is None:
@@ -118,6 +120,7 @@ class Cerebro:
                                     self._tela_mudou, placa.apertada if placa else lambda: False)
         self._ferramentas = ferramentas
         self._conexoes: Any = None
+        self._navegador: Navegador | None = None
         self.voz = voz
         self._erro: dict | None = None
         self._erro_do_microfone = False
@@ -178,6 +181,13 @@ class Cerebro:
             if (c.get("anotacoes") or {}).get("servidor"):
                 todas += Anotacoes(c["anotacoes"], self._conexoes.ler, self._conexoes.escrever,
                                    self._pasta_estado / "anotacoes.json").ferramentas()
+        if self._ollama:
+            todas += visao.ferramentas(self._olhar, (c.get("ferramentas") or {}).get("telas") or {},
+                                       self._placa.livre if self._placa else lambda: None)
+        if (c.get("navegador") or {}).get("ativo", True):
+            self._navegador = Navegador(c.get("navegador") or {}, (c.get("ferramentas") or {}).get("telas") or {},
+                                        olhar=self._olhar if self._ollama else None)
+            todas += self._navegador.ferramentas()
         todas += importar("cerebro.root_cliente", "criar_ferramentas_root", {**c, **c.get("root", {})}) or []
         unicas: dict[str, Ferramenta] = {}
         for f in todas:
@@ -185,6 +195,12 @@ class Cerebro:
                 log.error("ferramenta repetida ignorada: %s", f.nome)
         log.info("%d ferramentas", len(unicas))
         return list(unicas.values())
+
+    async def _olhar(self, imagem: bytes, pergunta: str) -> str:
+        try:
+            return await self._ollama.olhar(imagem, pergunta)
+        except (ErroDoModelo, ServidorForaDoAr) as e:
+            raise ErroDeFerramenta(str(e) or "O modelo está fora do ar. Não consegui olhar.") from e
 
     async def _buscar_lojas(self, consulta: str) -> list[str]:
         from cerebro.ferramentas.internet import PROVEDORES
@@ -235,7 +251,7 @@ class Cerebro:
         await asyncio.gather(*self._servicos, *self._soltas, return_exceptions=True)
         for r in self._relogios.values():
             r.cancel()
-        for peca in (self.relogios, self.precos, self.copiados, self.voz, self._conexoes, self._ollama):
+        for peca in (self.relogios, self.precos, self.copiados, self.voz, self._navegador, self._conexoes, self._ollama):
             if peca:
                 try:
                     async with asyncio.timeout(5):

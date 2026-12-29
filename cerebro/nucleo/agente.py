@@ -14,8 +14,22 @@ from cerebro.nucleo.politica import FALHAS_IGUAIS, DesistiuPorFalhas, Executor, 
 
 CHAMADAS_POR_PASSO = 8
 # Anunciar o próximo passo e parar por aí: "vou olhar os registros."
-_PROMETEU = re.compile(r"\b(?:vou|deixa eu|deixe-me|preciso) (?:\w+ ){0,2}?(?:ver|olhar|procurar|verificar|buscar|conferir|checar|"
+_PROMETEU = re.compile(r"\b(?:vou|deixa eu|deixe-me|preciso) (?:\w+ ){0,2}?(?:continuar|rolar|clicar|entrar|acessar|pesquisar|ler|ver|olhar|procurar|verificar|buscar|conferir|checar|"
                        r"investigar|tentar|analisar)\b[^.!?]*[.!…]*\s*$|\b(?:procurando|verificando|investigando)\b[^.!?]*[.…]*\s*$", re.I)
+
+
+def _sensatas(chamadas: list[Chamada]) -> list[Chamada]:
+    """Sem repetição. Num site, o passo seguinte só vale se não depender da lista da página nova, que o modelo
+    ainda não viu: um número chutado clicaria em qualquer coisa."""
+    boas: list[Chamada] = []
+    for c in chamadas:
+        if c in boas:
+            continue
+        if c.nome == "navegar" and any(b.nome == "navegar" for b in boas):
+            if c.argumentos.get("acao") == "clicar" or c.argumentos.get("acao") == "escrever" and c.argumentos.get("numero"):
+                break
+        boas.append(c)
+    return boas
 
 
 async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferramentas: Sequence[Ferramenta], *,
@@ -26,6 +40,7 @@ async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferrament
     """Devolve o texto final. Pode levantar DesistiuPorFalhas e os erros do modelo."""
     malformadas = vazias = prometidas = 0
     julgar: dict[str, bool] = {}
+    olhando = False
     for passo in range(passos):
         ultimo = passo == passos - 1
         if ultimo and passo:
@@ -33,8 +48,9 @@ async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferrament
         g: Geracao = await modelo.gerar(montar(), () if ultimo and passo else ferramentas,
                                         prioridade=prioridade, ao_texto=ao_texto, **julgar)
         if g.chamadas and not (ultimo and passo):
-            chamadas = g.chamadas[:CHAMADAS_POR_PASSO]
+            chamadas = _sensatas(g.chamadas[:CHAMADAS_POR_PASSO])
             # Sem raciocinar, o modelo pequeno aceitava o primeiro resultado, mesmo vazio, como resposta.
+            olhando = any(c.nome in ("investigar", "navegar") for c in chamadas)
             julgar = {"pensar": True} if any(c.nome == "investigar" for c in chamadas) else {}
             anotar(Msg("assistant", g.texto, chamadas=chamadas))
             if ao_agir:
@@ -55,10 +71,10 @@ async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferrament
             continue
         if g.texto:
             anotar(Msg("assistant", g.texto))
-            if julgar and not ultimo and prometidas < 2 and _PROMETEU.search(g.texto):
+            if olhando and not ultimo and prometidas < 2 and _PROMETEU.search(g.texto):
                 prometidas += 1
-                anotar(Msg("user", "[Aviso do sistema] Você disse que ia olhar e não olhou. Chame investigar agora, com um "
-                                   "comando diferente dos anteriores, ou dê a resposta final."))
+                anotar(Msg("user", "[Aviso do sistema] Você disse que ia olhar e não olhou. Chame a ferramenta agora, de um "
+                                   "jeito diferente dos anteriores, ou dê a resposta final."))
                 continue
             return g.texto
         vazias += 1

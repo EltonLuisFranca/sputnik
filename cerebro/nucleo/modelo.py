@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 from collections.abc import Callable, Sequence
@@ -97,6 +98,7 @@ def descrever_ferramenta(f: Ferramenta) -> dict[str, Any]:
             "function": {"name": f.nome, "description": f.descricao, "parameters": f.parametros}}
 
 
+CHAMADAS_DEMAIS = 8
 PENSAR_ATE = 300     # tokens de raciocínio para julgar o resultado de um comando: uns 6 segundos
 
 
@@ -232,6 +234,16 @@ class Ollama:
                         pedido.cancel()
                         raise
 
+    async def olhar(self, imagem: bytes, pergunta: str) -> str:
+        """O que há numa imagem. Fora da conversa: a imagem ocuparia a memória dela em todos os pedidos seguintes."""
+        if "vision" not in (self._capacidades or await self.verificar()):
+            raise ErroDoModelo("O modelo configurado não enxerga imagens")
+        mensagem = {"role": "user", "content": pergunta, "images": [base64.b64encode(imagem).decode()]}
+        corpo = self._corpo([mensagem], (), AO_VIVO)
+        corpo["options"] |= {"temperature": 0, "num_predict": 700}
+        async with self._fila.vaga(AO_VIVO):
+            return (await self._pedir(corpo, [], None)).texto or "Não consegui entender a imagem."
+
     def _corpo(self, mensagens: list[dict], ferramentas: Sequence[Ferramenta], prioridade: int,
                pensar: bool = False) -> dict:
         corpo: dict[str, Any] = {
@@ -306,6 +318,8 @@ class Ollama:
                         argumentos = f.get("arguments")
                         g.chamadas.append(Chamada(str(f.get("name")),
                                                   argumentos if isinstance(argumentos, dict) else {}))
+                    if len(g.chamadas) >= CHAMADAS_DEMAIS:
+                        break       # entrou em laço, repetindo a mesma chamada sem fim
         except (httpx.HTTPError, httpx.StreamError, json.JSONDecodeError) as e:
             raise ServidorForaDoAr from e
         mostrar(separador.terminar())

@@ -54,6 +54,12 @@ SOBRE = {
                   "Exemplos: por que um serviço falhou: systemctl status NOME, depois journalctl -u NOME -n 30. Onde algo "
                   "está no código: rg -il palavra . | head -20 na pasta do projeto, depois sed -n 1,60p ARQUIVO. Mudanças não "
                   "salvas no git: fd -H -d 4 -t d '^\\.git$' ~ | while read -r g; do echo \"${g%/.git/} $(git -C \"${g%/.git/}\" status -s | wc -l)\"; done | grep -v ' 0$'",
+    "navegar": "- Fazer algo dentro de um site (entrar, procurar, preencher, comparar, ler uma página que exige clique): navegar, "
+               "uma ação por vez, até cumprir o pedido; use os números da última lista. \"Abre o site tal\", só para a pessoa ver, é "
+               "abrir. Só conte o que leu na página. Se o site pedir login, senha, cartão ou captcha, pare e peça à pessoa que faça isso na sua "
+               "janela do navegador e avise quando terminar.",
+    "ver_tela": "- Pergunta sobre o que está na tela, ou \"isso aqui\": use ver_tela. Você enxerga a tela por ela; não diga que não "
+                "consegue ver.",
     "abrir_claude": "- Mexer em código ou num projeto (melhorar, criar, consertar), ou \"abre o Claude Code e pede para ele...\": "
                     "use abrir_claude, com o nome do projeto e o pedido da pessoa. Você não programa nem procura a pasta. "
                     "\"Cloud Code\" é como a voz escreve Claude Code: é o programa, não um projeto. Se ela não disse o que "

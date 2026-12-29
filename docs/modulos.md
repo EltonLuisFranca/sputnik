@@ -159,3 +159,18 @@ Se todas as últimas chamadas falham e a resposta do modelo não conta isso, `de
 ## "O que você consegue fazer?"
 
 `cerebro/capacidades.py` responde sem o modelo, que de memória inventava. A resposta sai das ferramentas ligadas naquele momento: ao criar uma ferramenta nova, acrescente uma linha na lista.
+
+## Ver a tela
+
+`ver_tela` (`cerebro/visao.py`) fotografa uma janela (mesmo coberta) ou um monitor com o `grim` e pergunta ao modelo local. A foto não vai para disco, histórico nem internet, e só é tirada a pedido. O resultado é conteúdo externo e privado. A primeira imagem ocupa uns 300 MB a mais na placa de vídeo, que ficam até o modelo sair; com menos de 500 MB livres, a ferramenta se recusa.
+
+## Navegar em sites
+
+`navegar` (`cerebro/navegador/`) usa uma janela só do Sputnik, com um ponteiro desenhado na página. O mouse da pessoa não é tocado: os cliques vão direto para a página, e a janela abre sem tirar o foco.
+
+- O modelo não mira na imagem. Recebe a página em texto, com um número em cada item visível (`pagina.js`), e diz o número. Esquecendo o número, o código deduz quando não há dúvida.
+- `pagina.js` roda num mundo isolado: a página não o vê nem o altera.
+- Confirmam no card, sempre: enviar formulário que não seja busca, enviar texto, botões de comprar, pagar, publicar, apagar, assinar e parecidos (`_SERIO`), abrir outro programa ou endereço da rede local. Depois da autorização o item é conferido de novo.
+- Senha, código e cartão nunca são digitados: a pessoa preenche na janela.
+- Endereço que não veio da pessoa segue a regra geral de conteúdo externo. Chamadas adiantadas com número são descartadas, porque o modelo ainda não viu a lista nova.
+- Motor Chrome: perfil próprio em `~/.local/share/sputnik/navegador`, sem os logins da pessoa, controlado por um cano (`canal.py`), sem porta aberta. Downloads são barrados. Roda com `--disable-gpu`, porque a placa já está ocupada pelo modelo.
