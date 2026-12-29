@@ -132,7 +132,7 @@ E, se precisar, também:
 - `function voltar()`: o Esc chama antes de fechar a ilha. Devolva `true` se havia para onde voltar;
 - `function tecla(e)`: recebe as outras teclas. Devolva `true` se usou.
 
-A página roda dentro do card, com os poderes dele: só use arquivo seu. Se ela tiver um erro, a aba diz isso e o resto continua.
+A página roda dentro do card, com os poderes dele: só use arquivo seu. Se ela tiver um erro, a aba diz isso e o resto continua. Depois de criar um arquivo novo, reinicie o card (`systemctl --user restart sputnik-card`): o Qt guarda a lista da pasta.
 
 ## Quando algo falta
 
