@@ -18,6 +18,7 @@ from cerebro.contratos import (
 
 from . import rede
 from .comum import cortar, objeto, texto, visivel
+from .processos import rodar
 
 
 @dataclass(frozen=True)
@@ -40,11 +41,38 @@ class Provedor(Protocol):
     async def buscar(self, consulta: str, quantidade: int, recentes: bool) -> Busca: ...
 
 
+SEARXNG_PROPRIO = "http://127.0.0.1:18780"
+CONTEINER = "sputnik-searxng"
+LIGAR_ATE_S = 30
+
+
 class SearXNG:
     """Instância própria, na mesma máquina. Veja sistema/searxng/."""
 
     def __init__(self, config: dict[str, Any]) -> None:
-        self._url = str(config.get("searxng_url") or "http://127.0.0.1:18780").rstrip("/")
+        self._url = str(config.get("searxng_url") or SEARXNG_PROPRIO).rstrip("/")
+        self._ligando = asyncio.Lock()
+
+    async def _ligar(self, cliente: httpx.AsyncClient) -> bool:
+        """Um `docker stop` deixa o contêiner desligado até alguém ligar. Liga o nosso, e só ele: um endereço
+        escolhido pela pessoa não é da nossa conta."""
+        if self._url != SEARXNG_PROPRIO:
+            return False
+        async with self._ligando:       # duas pesquisas ao mesmo tempo ligam uma vez só
+            try:
+                if (await rodar(["docker", "start", CONTEINER], limite_s=20)).codigo != 0:
+                    return False
+            except OSError:             # sem Docker
+                return False
+            prazo = asyncio.get_running_loop().time() + LIGAR_ATE_S
+            while asyncio.get_running_loop().time() < prazo:
+                try:
+                    if (await cliente.get(f"{self._url}/healthz", timeout=3)).is_success:
+                        return True
+                except httpx.HTTPError:
+                    pass
+                await asyncio.sleep(0.5)
+        return False
 
     async def buscar(self, consulta: str, quantidade: int, recentes: bool) -> Busca:
         parametros = {"q": consulta, "format": "json", "language": "pt-BR", "categories": "general"}
@@ -52,7 +80,12 @@ class SearXNG:
             parametros["time_range"] = "week"
         try:
             async with httpx.AsyncClient(timeout=15, trust_env=False) as cliente:
-                resposta = await cliente.get(f"{self._url}/search", params=parametros)
+                try:
+                    resposta = await cliente.get(f"{self._url}/search", params=parametros)
+                except httpx.ConnectError:
+                    if not await self._ligar(cliente):
+                        raise
+                    resposta = await cliente.get(f"{self._url}/search", params=parametros)
                 resposta.raise_for_status()
                 dados = resposta.json()
         except httpx.ConnectError:

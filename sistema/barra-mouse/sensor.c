@@ -1,5 +1,6 @@
-// Módulo CFFI da Waybar, sem nada à vista: avisa quando o mouse para em cima de outros módulos dela.
-// A Waybar não oferece isso para módulos "custom". Compile com sistema/compilar-barra.
+// Módulo CFFI da Waybar, sem nada próprio à vista. Faz o que os módulos "custom" dela não fazem:
+// avisa quando o mouse para em cima de outros módulos e desenha a onda da voz no lugar do texto do
+// "custom/sputnik" enquanto há voz, na cor que o CSS da barra dá a ele. Compile com sistema/compilar-barra.
 //
 //   "cffi/sputnik": {
 //     "module_path": "<casa>/.local/share/sputnik/barra/libsputnikbarra.so",
@@ -8,8 +9,14 @@
 //   }
 //
 // Roda: comando <módulo> <largura da parte da barra onde ele está>
+#include <errno.h>
+#include <glib-unix.h>
 #include <gtk/gtk.h>
+#include <math.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 // Interface de resources/custom_modules/cffi_example/waybar_cffi_module.h, versão 1.
 typedef struct wbcffi_module wbcffi_module;
@@ -26,14 +33,27 @@ typedef struct {
 const size_t wbcffi_version = 1;
 
 enum { MAXIMO = 8, ESPERA_MS = 130, PROCURAR_MS = 400, TENTATIVAS = 25 };
+enum { BANDAS = 64, LADO = 24, LIGAR_S = 3, LINHA_MAXIMA = 1 << 22 };
+static const char ONDE[] = "custom-sputnik";        // o módulo onde a onda aparece
+static const double BARRA = 2, VAO = 2;             // largura de cada barrinha e o espaço entre elas
 
 typedef struct {
     GtkWidget *raiz;
     char **modulos;
-    char *comando;
+    char *comando, *socket;
     GtkWidget *caixas[MAXIMO];      // fica NULL sozinho se a Waybar destruir o módulo antes de nós
     guint procura, espera;
     int tentativas, alvo;
+
+    // A onda. `texto` é o rótulo do módulo; fica NULL sozinho, como as caixas.
+    GtkWidget *texto;
+    guint quadro, ligar, leitura;
+    gint64 antes;
+    int fd;
+    GString *resto;
+    gboolean escutando, voz;        // o estado mostra onda; há voz agora
+    int quantas;
+    double bandas[BANDAS], niveis[LADO];
 } Sensor;
 
 typedef struct {
@@ -94,6 +114,169 @@ static gboolean cruzou(GtkWidget *w, GdkEventCrossing *e, gpointer dados) {
     return FALSE;       // o realce e os cliques continuam com a Waybar
 }
 
+// ── a onda ──
+
+// O maior valor das faixas que cabem na barrinha `i` das `n` de um lado. Os graves ficam no meio.
+static double banda(const Sensor *s, int i, int n) {
+    if (!s->escutando || !s->voz || !s->quantas)
+        return 0;
+    int de = i * s->quantas / n, ate = MAX(de + 1, (i + 1) * s->quantas / n);
+    double maior = 0;
+    for (int k = de; k < ate && k < s->quantas; k++)
+        maior = MAX(maior, s->bandas[k]);
+    return pow(CLAMP(maior, 0, 1), 0.7);        // a barra é baixa: realça a voz fraca
+}
+
+static int de_um_lado(GtkWidget *w) {
+    return CLAMP((int)((gtk_widget_get_allocated_width(w) - 6) / (BARRA + VAO) + 1) / 2, 1, LADO);
+}
+
+static gboolean desenhar(GtkWidget *w, cairo_t *cr, gpointer dados) {
+    Sensor *s = dados;
+    if (!s->escutando)
+        return FALSE;       // o texto da Waybar
+    double l = gtk_widget_get_allocated_width(w), a = gtk_widget_get_allocated_height(w), alto = MIN(a - 6, 20);
+    GtkStyleContext *estilo = gtk_widget_get_style_context(w);
+    GdkRGBA cor;
+    gtk_render_background(estilo, cr, 0, 0, l, a);
+    gtk_style_context_get_color(estilo, gtk_style_context_get_state(estilo), &cor);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    int n = de_um_lado(w);
+    for (int i = 1 - n; i < n; i++) {
+        double v = s->niveis[ABS(i)], x = l / 2 + i * (BARRA + VAO), meia = MAX(0, v * alto - BARRA) / 2;
+        double apaga = 1 - 0.45 * ABS(i) / n;           // as pontas somem aos poucos
+        for (int brilho = 1; brilho >= 0; brilho--) {   // um halo por trás, mais forte com a voz
+            cairo_set_line_width(cr, brilho ? BARRA + 3 : BARRA);
+            cairo_set_source_rgba(cr, cor.red, cor.green, cor.blue, cor.alpha * apaga * (brilho ? 0.28 * v : 1));
+            cairo_move_to(cr, x, a / 2 - meia);
+            cairo_line_to(cr, x, a / 2 + meia + 0.01);
+            cairo_stroke(cr);
+        }
+    }
+    return TRUE;
+}
+
+// Roda na taxa do monitor e só enquanto algo se mexe.
+static gboolean andar(GtkWidget *w, GdkFrameClock *relogio, gpointer dados) {
+    Sensor *s = dados;
+    gint64 agora = gdk_frame_clock_get_frame_time(relogio);
+    double dt = s->antes ? CLAMP((agora - s->antes) / 1e6, 0, 0.05) : 0.016;
+    s->antes = agora;
+    gboolean mexe = FALSE;
+    int n = de_um_lado(w);
+    for (int i = 0; i < LADO; i++) {
+        double alvo = i < n ? banda(s, i, n) : 0;
+        // sobe depressa, desce macio
+        s->niveis[i] += (alvo - s->niveis[i]) * (1 - exp(-dt / (alvo > s->niveis[i] ? 0.025 : 0.09)));
+        if (alvo > 0 || s->niveis[i] > 0.004)
+            mexe = TRUE;
+    }
+    gtk_widget_queue_draw(w);
+    if (mexe && s->escutando)
+        return G_SOURCE_CONTINUE;
+    memset(s->niveis, 0, sizeof s->niveis);
+    s->quadro = 0;
+    return G_SOURCE_REMOVE;
+}
+
+static void animar(Sensor *s) {
+    if (!s->texto)
+        return;
+    if (!s->quadro) {
+        s->antes = 0;
+        s->quadro = gtk_widget_add_tick_callback(s->texto, andar, s, NULL);
+    }
+    gtk_widget_queue_draw(s->texto);
+}
+
+// O valor de uma chave numa linha JSON do cérebro, que escreve sem espaços. Dentro de um texto as aspas
+// viriam com barra, então o que a pessoa disse não se confunde com uma chave.
+static const char *valor(const char *linha, const char *chave) {
+    const char *p = strstr(linha, chave);
+    return p ? p + strlen(chave) : NULL;
+}
+
+static void entender(Sensor *s, const char *linha) {
+    if (g_str_has_prefix(linha, "{\"t\":\"onda\"")) {
+        const char *b = valor(linha, "\"b\":["), *v = valor(linha, "\"voz\":");
+        s->quantas = 0;
+        s->voz = v && *v == 't';
+        while (b && *b && *b != ']' && s->quantas < BANDAS) {
+            char *fim;
+            double x = g_ascii_strtod(b, &fim);
+            if (fim == b)
+                break;
+            s->bandas[s->quantas++] = x;
+            b = *fim == ',' ? fim + 1 : fim;
+        }
+        if (s->escutando && s->voz)
+            animar(s);
+    } else if (g_str_has_prefix(linha, "{\"t\":\"estado\"")) {
+        const char *e = valor(linha, "\"estado\":\"");
+        gboolean sim = e && (g_str_has_prefix(e, "ouvindo\"") || g_str_has_prefix(e, "percebeu\""));
+        if (sim != s->escutando) {
+            s->escutando = sim;
+            animar(s);
+        }
+    }
+}
+
+static gboolean ligar(gpointer dados);
+
+static void desligar(Sensor *s) {
+    if (s->fd >= 0)
+        close(s->fd);
+    s->fd = -1;
+    g_string_truncate(s->resto, 0);
+    if (s->escutando) {
+        s->escutando = s->voz = FALSE;
+        animar(s);
+    }
+}
+
+static gboolean ler(gint fd, GIOCondition condicao, gpointer dados) {
+    (void)condicao;
+    Sensor *s = dados;
+    char pedaco[16384];
+    ssize_t n = read(fd, pedaco, sizeof pedaco);
+    if (n < 0 && (errno == EAGAIN || errno == EINTR))
+        return G_SOURCE_CONTINUE;
+    if (n <= 0 || s->resto->len > LINHA_MAXIMA) {
+        s->leitura = 0;
+        desligar(s);
+        s->ligar = g_timeout_add_seconds(LIGAR_S, ligar, s);
+        return G_SOURCE_REMOVE;
+    }
+    g_string_append_len(s->resto, pedaco, n);
+    char *inicio = s->resto->str, *fim;
+    while ((fim = memchr(inicio, '\n', s->resto->str + s->resto->len - inicio))) {
+        *fim = 0;
+        entender(s, inicio);
+        inicio = fim + 1;
+    }
+    g_string_erase(s->resto, 0, inicio - s->resto->str);
+    return G_SOURCE_CONTINUE;
+}
+
+static gboolean ligar(gpointer dados) {
+    Sensor *s = dados;
+    static const char ola[] = "{\"t\":\"sincronizar\"}\n";
+    struct sockaddr_un e = {.sun_family = AF_UNIX};
+    g_strlcpy(e.sun_path, s->socket, sizeof e.sun_path);
+    s->fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (s->fd < 0 || connect(s->fd, (struct sockaddr *)&e, sizeof e) < 0
+        || send(s->fd, ola, sizeof ola - 1, MSG_NOSIGNAL) != (ssize_t)sizeof ola - 1) {
+        desligar(s);
+        if (s->ligar)
+            return G_SOURCE_CONTINUE;
+        s->ligar = g_timeout_add_seconds(LIGAR_S, ligar, s);
+        return G_SOURCE_REMOVE;
+    }
+    s->ligar = 0;
+    s->leitura = g_unix_fd_add(s->fd, G_IO_IN | G_IO_HUP | G_IO_ERR, ler, s);
+    return G_SOURCE_REMOVE;
+}
+
 static gboolean procurar(gpointer dados) {
     Sensor *s = dados;
     GtkWidget *topo = gtk_widget_get_toplevel(s->raiz);
@@ -111,6 +294,12 @@ static gboolean procurar(gpointer dados) {
             falta = TRUE;
             continue;
         }
+        if (!s->texto && GTK_IS_LABEL(b.achado) && strcmp(s->modulos[i], ONDE) == 0) {
+            s->texto = b.achado;
+            g_object_add_weak_pointer(G_OBJECT(s->texto), (gpointer *)&s->texto);
+            g_signal_connect(s->texto, "draw", G_CALLBACK(desenhar), s);
+            ligar(s);
+        }
         s->caixas[i] = caixa;
         g_object_add_weak_pointer(G_OBJECT(caixa), (gpointer *)&s->caixas[i]);
         gtk_widget_add_events(caixa, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
@@ -124,12 +313,14 @@ static gboolean procurar(gpointer dados) {
 }
 
 void *wbcffi_init(const wbcffi_init_info *info, const wbcffi_config_entry *config, size_t quantas) {
-    const char *modulos = "custom-sputnik", *comando = NULL;
+    const char *modulos = "custom-sputnik", *comando = NULL, *socket = NULL;
     for (size_t i = 0; i < quantas; i++) {
         if (strcmp(config[i].key, "modulos") == 0)
             modulos = config[i].value;
         else if (strcmp(config[i].key, "comando") == 0)
             comando = config[i].value;
+        else if (strcmp(config[i].key, "socket") == 0)      // só para testes
+            socket = config[i].value;
     }
     if (!comando)
         return NULL;
@@ -137,6 +328,9 @@ void *wbcffi_init(const wbcffi_init_info *info, const wbcffi_config_entry *confi
     s->raiz = GTK_WIDGET(info->get_root_widget(info->obj));
     s->modulos = g_strsplit(modulos, " ", MAXIMO);
     s->comando = g_strdup(comando);
+    s->socket = socket ? g_strdup(socket) : g_build_filename(g_get_user_runtime_dir(), "sputnik", "cerebro.sock", NULL);
+    s->resto = g_string_new(NULL);
+    s->fd = -1;
     s->procura = g_timeout_add(PROCURAR_MS, procurar, s);   // os outros módulos ainda não existem
     return s;
 }
@@ -148,6 +342,20 @@ void wbcffi_deinit(void *instancia) {
     largar(s);
     if (s->procura)
         g_source_remove(s->procura);
+    if (s->ligar)
+        g_source_remove(s->ligar);
+    if (s->leitura)
+        g_source_remove(s->leitura);
+    if (s->texto) {
+        if (s->quadro)
+            gtk_widget_remove_tick_callback(s->texto, s->quadro);
+        g_signal_handlers_disconnect_by_data(s->texto, s);
+        g_object_remove_weak_pointer(G_OBJECT(s->texto), (gpointer *)&s->texto);
+    }
+    if (s->fd >= 0)
+        close(s->fd);
+    g_string_free(s->resto, TRUE);
+    g_free(s->socket);
     for (int i = 0; i < MAXIMO; i++)
         if (s->caixas[i]) {
             g_signal_handlers_disconnect_by_data(s->caixas[i], s);

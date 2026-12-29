@@ -2,6 +2,7 @@ import asyncio
 import gzip
 import ipaddress
 import json
+import socket
 import ssl
 import subprocess
 import zlib
@@ -11,6 +12,7 @@ import pytest
 
 from cerebro.contratos import ErroDeFerramenta
 from cerebro.ferramentas import internet, rede
+from cerebro.ferramentas.processos import Saida
 
 PUBLICO = "93.184.216.34"
 
@@ -294,6 +296,41 @@ async def test_pesquisa_parada_ou_bloqueada(bancada):
     with pytest.raises(ErroDeFerramenta, match="não responderam"):
         await bancada.usar("pesquisar", {"consulta": "x"}, searxng_url=url)
     servidor.close()
+
+
+async def test_liga_a_pesquisa_que_alguem_parou(monkeypatch):
+    chamadas, servidores = [], []
+    with socket.socket() as livre:
+        livre.bind(("127.0.0.1", 0))
+        porta = livre.getsockname()[1]
+
+    async def atender(leitor, escritor):
+        await leitor.readuntil(b"\r\n\r\n")
+        corpo = json.dumps({"results": [{"title": "Um", "url": "https://um.teste/", "content": "x"}]}).encode()
+        escritor.write(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n" % len(corpo) + corpo)
+        await escritor.drain()
+        escritor.close()
+
+    async def docker(argumentos, **_):
+        chamadas.append(argumentos)
+        if codigo == 0:
+            servidores.append(await asyncio.start_server(atender, "127.0.0.1", porta))
+        return Saida(codigo, "")
+    monkeypatch.setattr(internet, "rodar", docker)
+    monkeypatch.setattr(internet, "SEARXNG_PROPRIO", f"http://127.0.0.1:{porta}")
+    codigo = 1
+    with pytest.raises(ErroDeFerramenta, match="parado"):
+        await internet.SearXNG({}).buscar("x", 5, False)
+    codigo = 0
+    s = internet.SearXNG({})
+    assert [a.titulo for a in (await s.buscar("x", 5, False)).achados] == ["Um"]
+    await s.buscar("y", 5, False)
+    assert chamadas == [["docker", "start", "sputnik-searxng"]] * 2      # uma que falhou, uma que ligou
+    # O endereço de outra pessoa não é ligado por nós.
+    with pytest.raises(ErroDeFerramenta, match="parado"):
+        await internet.SearXNG({"searxng_url": "http://127.0.0.1:1"}).buscar("x", 5, False)
+    assert len(chamadas) == 2
+    servidores[0].close()
 
 
 def test_provedor_desconhecido():

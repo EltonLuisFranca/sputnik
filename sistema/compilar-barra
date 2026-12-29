@@ -1,14 +1,14 @@
 #!/bin/bash
-# Compila o sensor de mouse da Waybar (sistema/barra-mouse). Opcional: sem ele, o Sputnik na barra abre só
-# com clique. Não instala nada no sistema. Precisa de um compilador C, pkg-config e GTK 3.
+# Compila o complemento da Waybar (sistema/barra-mouse). Opcional: sem ele, o Sputnik na barra abre só com
+# clique, e a onda da voz é feita de letras. Não instala nada no sistema. Precisa de um compilador C, pkg-config e GTK 3.
 set -euo pipefail
 aqui=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 destino="${XDG_DATA_HOME:-$HOME/.local/share}/sputnik/barra"
 for p in cc pkg-config; do command -v "$p" >/dev/null || { echo "Falta o programa '$p'." >&2; exit 1; }; done
 mkdir -p "$destino"
 # shellcheck disable=SC2046
-cc -O2 -Wall -Wextra -shared -fPIC $(pkg-config --cflags gtk+-3.0) -o "$destino/.nova" "$aqui/barra-mouse/sensor.c" \
-    $(pkg-config --libs gtk+-3.0)
+cc -O2 -Wall -Wextra -shared -fPIC $(pkg-config --cflags gtk+-3.0 gio-unix-2.0) -o "$destino/.nova" "$aqui/barra-mouse/sensor.c" \
+    $(pkg-config --libs gtk+-3.0) -lm
 # Troca de nome: uma barra aberta continua com a biblioteca antiga em vez de cair.
 mv -f "$destino/.nova" "$destino/libsputnikbarra.so"
 echo "Pronto: $destino/libsputnikbarra.so"

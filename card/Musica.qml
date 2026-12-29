@@ -10,6 +10,7 @@ Item {
     property bool ativa: false
     property string comando: "spotify"      // o que roda para tocar com ele fechado
     property bool abrindo: false
+    property bool falhou: false
     readonly property color cor: tocador ? tinta.cor : "#1db954"
     readonly property var tocador: {
         for (const p of Mpris.players.values)
@@ -17,7 +18,7 @@ Item {
                 return p;
         return null;
     }
-    onTocadorChanged: if (tocador) abrindo = false
+    onTocadorChanged: if (tocador) abrindo = falhou = false
     readonly property string capa: tocador ? String(tocador.trackArtUrl || "") : ""
     readonly property real duracao: tocador && tocador.length > 0 ? tocador.length : 0
     readonly property real posicao: duracao ? Math.min(duracao, tocador.position) : 0
@@ -30,7 +31,7 @@ Item {
         running: s.ativa && s.tocador !== null
         onTriggered: s.tocador.positionChanged()
     }
-    Timer { interval: 25000; running: s.abrindo; onTriggered: s.abrindo = false }
+    Timer { interval: 25000; running: s.abrindo; onTriggered: { s.abrindo = false; s.falhou = true; } }
 
     // A cor da capa: a imagem inteira espremida em poucos pontos, com a cor mais viva reforçada.
     Canvas {
@@ -124,15 +125,15 @@ Item {
         visible: s.tocador === null
         spacing: 14
         Text {
-            text: s.abrindo ? "Abrindo o Spotify…" : "Spotify fechado"
+            text: s.abrindo ? "Abrindo o Spotify…" : s.falhou ? "O Spotify não abriu" : "Spotify fechado"
             color: "white"
             font { family: "Inter"; pixelSize: 18; weight: Font.Bold }
         }
         Botao {
-            texto: "Tocar"
+            texto: s.falhou ? "Tentar de novo" : "Tocar"
             enabled: !s.abrindo
             fundo: "#1db954"
-            onClicado: { s.abrindo = true; Quickshell.execDetached(["sh", "-c", s.comando]); }
+            onClicado: { s.abrindo = true; s.falhou = false; Quickshell.execDetached(["sh", "-c", s.comando]); }
         }
     }
 
