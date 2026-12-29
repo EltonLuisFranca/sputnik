@@ -1,6 +1,7 @@
 // Sputnik: card flutuante. Só desenha e captura cliques; quem decide é o cérebro.
 // Rodar em teste: SPUTNIK_TESTE=1 qs -p card
 import QtQuick
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -8,6 +9,9 @@ import Quickshell.Hyprland
 
 ShellRoot {
     id: raiz
+    // Sem recarga ao vivo: o instalador troca a pasta com o card aberto, e recarregar no meio disso derrubava
+    // o Quickshell. Quem põe a versão nova no ar é o reinício do serviço.
+    settings.watchFiles: false
 
     readonly property bool teste: Quickshell.env("SPUTNIK_TESTE") === "1"
     readonly property string pastaEstado: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/sputnik"
@@ -27,6 +31,10 @@ ShellRoot {
             property bool reduzirMovimento: false
             property string fundo: "grade"      // "grade": quadradinhos; "malha": mar de hexágonos
             property int barra: 0               // altura da barra onde o Sputnik está (sistema/barra-waybar). 0: flutua
+            property int filete: 0              // raio dos cantos de fora, onde a barra encosta no topo
+            property string corBarra: "black"
+            property string corIlha: "#d97757"  // o degradê do Sputnik quando a barra cresce
+            property string comandoMusica: "spotify"
         }
     }
 
@@ -40,6 +48,7 @@ ShellRoot {
             id: posicao
             property string monitor: ""
             property var porMonitor: ({})
+            property int larguraBarra: 0
         }
     }
 
@@ -80,6 +89,16 @@ ShellRoot {
         return raiz.tela;
     }
 
+    // Leva o card para o monitor em uso. Diz se ele mudou.
+    function irParaOMouse() {
+        const nome = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
+        if (!raiz.tela || nome === raiz.tela.name || !Quickshell.screens.some(t => t.name === nome))
+            return false;
+        posicao.monitor = nome;
+        arquivoPosicao.writeAdapter();
+        return true;
+    }
+
     function proximoMonitor() {
         const lista = Quickshell.screens;
         if (lista.length < 2)
@@ -102,7 +121,8 @@ ShellRoot {
     }
 
     Modelo { id: dados }
-    Mouse { id: mouse; ativo: (card.vista === "repouso" && dados.ligado && !card.naBarra) || dados.telaCheia }
+    Mouse { id: mouse; ativo: (card.vista === "repouso" && dados.ligado && !card.naBarra) || card.abertoPorMouse
+        || (card.ilha && ["painel", "confirmar"].indexOf(card.vista) >= 0) || dados.telaCheia }
 
     // ── cérebro ──
     // Se um dos dois cair, o card tenta de novo sozinho e pede tudo do zero ao voltar.
@@ -150,14 +170,20 @@ ShellRoot {
         target: "sputnik"
         function receber(json: string): void { dados.receberTexto(json); }
         function texto(): void { card.abrirCampo(); }
-        // Clicou no Sputnik da barra: abre no monitor do clique, ou fecha se já estava aberto nele.
-        function barra(): void {
-            const nome = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
-            const mudou = raiz.tela && nome !== raiz.tela.name && Quickshell.screens.some(t => t.name === nome);
-            if (mudou) {
-                posicao.monitor = nome;
+        // O mouse parou num módulo da barra (sistema/barra-mouse).
+        function barraMouse(modulo: string, largura: int): void {
+            if (largura > 0 && largura !== posicao.larguraBarra) {
+                posicao.larguraBarra = largura;
                 arquivoPosicao.writeAdapter();
             }
+            if (!card.aberto || card.abertoPorMouse)
+                raiz.irParaOMouse();
+            mouse.acordar();
+            card.abrirPeloMouse(modulo === "custom-media" ? "musica" : "sputnik");
+        }
+        // Clicou no Sputnik da barra: abre no monitor do clique, ou fecha se já estava aberto nele.
+        function barra(): void {
+            const mudou = raiz.irParaOMouse();
             if (!mudou && card.vista === "painel")
                 card.fechar();
             else
@@ -205,8 +231,30 @@ ShellRoot {
         HyprlandFocusGrab {
             windows: [janela]
             active: card.comTeclado
-            onCleared: card.comTeclado = false
+            onCleared: {
+                card.comTeclado = false;
+                if (card.ilha)
+                    card.aberto = false;
+            }
         }
+
+        // Os cantos de fora, côncavos, onde a ilha encosta no topo da tela: continuam os da barra.
+        component Canto: Shape {
+            property bool direito: false
+            y: 0
+            width: config.filete; height: config.filete
+            visible: card.visible && card.ilha && config.filete > 0
+            opacity: card.opacity
+            preferredRendererType: Shape.CurveRenderer
+            transform: Scale { origin.x: config.filete / 2; xScale: direito ? -1 : 1 }
+            ShapePath {
+                strokeWidth: -1
+                fillColor: card.color
+                PathSvg { path: `M0 0 H${config.filete} V${config.filete} A${config.filete} ${config.filete} 0 0 0 0 0 Z` }
+            }
+        }
+        Canto { x: card.x - width }
+        Canto { x: card.x + card.width; direito: true }
 
         // Só o card recebe o mouse; o resto da superfície deixa o clique passar.
         mask: Region { item: card.naBarra ? null : card; radius: Math.round(card.radius) }
@@ -218,6 +266,10 @@ ShellRoot {
             reduzir: raiz.reduzir
             fundo: config.fundo
             barra: config.barra
+            larguraBarra: Math.max(0, posicao.larguraBarra - 2 * config.filete)
+            corBarra: config.corBarra
+            corIlha: config.corIlha
+            comandoMusica: config.comandoMusica
             telaOcupada: !!raiz.espaco && raiz.espaco.hasFullscreen
             areaL: janela.width
             areaA: janela.height

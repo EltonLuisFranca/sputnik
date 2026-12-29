@@ -13,6 +13,8 @@ Scope {
     property real y: 0
     property int parado: 0
 
+    function acordar() { parado = 0; }
+
     Socket {
         id: pedido
         path: Hyprland.requestSocketPath

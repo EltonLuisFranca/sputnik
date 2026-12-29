@@ -1,6 +1,7 @@
 // A pílula: forma, posição, arraste e o conteúdo de cada estado.
 import QtQuick
 import QtQuick.Controls.Basic
+import Quickshell
 
 Rectangle {
     id: card
@@ -16,6 +17,10 @@ Rectangle {
     property bool variosMonitores: false
     property int barra: 0             // altura da barra de onde o card desce. 0: flutua
     property bool telaOcupada: false  // janela em tela cheia: a barra não está à vista
+    property int larguraBarra: 0      // da parte da barra que a ilha cobre: é desse tamanho que ela nasce
+    property color corBarra: "black"
+    property color corIlha: "#d97757"
+    property string comandoMusica: "spotify"
     property point ponteiro           // posição do mouse na superfície
 
     signal solto(real cx, real cy, bool embaixo)
@@ -23,6 +28,7 @@ Rectangle {
     signal outroMonitor()
 
     readonly property color perigo: "#ff453a"
+    readonly property color corViva: ilha ? "#ffd9c2" : destaque      // o azul brigaria com o degradê da ilha
     readonly property color corRelogio: "#63e6be"
     readonly property color corOuvindo: "#3ddc84"     // verde: ele sabe que é com ele
     readonly property color apagado: Qt.rgba(1, 1, 1, 0.55)
@@ -34,10 +40,14 @@ Rectangle {
     readonly property string vista: {
         if (estado === "confirmar" && modelo.confirmacao)
             return "confirmar";
+        if (estado === "ouvindo" && ilha && aberto && !modelo.ditando)
+            return aba === "musica" ? "musica" : "painel";
         if (estado === "ouvindo" || estado === "erro")
             return estado;
         if (mostrandoVolume)
             return "volume";
+        if (ilha && aberto && aba === "musica")
+            return "musica";
         if (aberto || estado === "respondendo" || (estado === "pensando" && mostrarPedido))
             return "painel";
         if (estado === "pensando" || estado === "trabalhando" || estado === "percebeu")
@@ -61,16 +71,52 @@ Rectangle {
     onFalandoAgoraChanged: if (falandoAgora) jaFalou = true
     onVistaChanged: if (vista !== "ouvindo") jaFalou = false
 
-    // Encaixado na barra: o que cabe nela aparece lá, e o card some. Ele desce quando há o que ler ou responder.
+    // Na barra: o que cabe nela aparece lá, e o card some. Quando há o que ler ou responder, a própria barra
+    // parece crescer: a ilha nasce em cima dela, colada no topo e do mesmo tamanho.
     readonly property bool encaixado: barra > 0
-    readonly property bool naBarra: encaixado && !telaOcupada && (vista === "ouvindo" ? !modelo.parcial && !modelo.ditando
+    readonly property bool ilha: encaixado && !telaOcupada
+    readonly property int cabeca: ilha ? barra : 0
+    readonly property int larguraIlha: Math.max(620, larguraBarra + 24)
+    readonly property int larguraRosto: larguraIlha - 436
+    property string aba: "sputnik"          // ou "musica"
+    property bool abertoPorMouse: false     // abriu só de passar o mouse: fecha quando ele sai
+    readonly property bool naBarra: ilha && (vista === "ouvindo" ? !modelo.parcial && !modelo.ditando
         : ["repouso", "mudo", "percebeu", "pensando", "trabalhando", "relogio"].indexOf(vista) >= 0)
     opacity: naBarra ? 0 : 1
     visible: opacity > 0
-    Behavior on opacity { NumberAnimation { duration: 140 } }
+    // Ao fechar, primeiro encolhe até o tamanho da barra; só então some, e a troca não se nota.
+    Behavior on opacity {
+        SequentialAnimation {
+            PauseAnimation { duration: card.naBarra && !card.reduzir ? 260 : 0 }
+            NumberAnimation { duration: 70 }
+        }
+    }
+
+    function abrirPeloMouse(qual) {
+        if (ditando || vista === "confirmar" || (aberto && !abertoPorMouse))
+            return;
+        aba = qual;
+        aberto = abertoPorMouse = true;
+    }
+    readonly property bool mouseDentro: ponteiro.x >= x - 6 && ponteiro.x < x + width + 6 && ponteiro.y < y + height + 6
+    Timer {
+        interval: 350
+        running: card.abertoPorMouse && !card.mouseDentro
+        onTriggered: { card.aberto = false; card.abertoPorMouse = false; }
+    }
 
     // ── tamanho ──
     readonly property var alvo: {
+        if (naBarra)
+            return [larguraBarra || 420, barra];
+        const m = medida;
+        if (!ilha)
+            return m;
+        if (["painel", "confirmar", "musica"].indexOf(vista) >= 0)
+            return [larguraIlha, cabeca + Math.max(vista === "musica" ? 180 : 176, m[1])];
+        return [Math.max(larguraBarra, m[0]), cabeca + m[1]];
+    }
+    readonly property var medida: {
         switch (vista) {
         case "percebeu": return [150, 34];
         case "ouvindo": return modelo.ditando ? [380, modelo.parcial ? 100 : 78] : [300, modelo.parcial ? 78 : 56];
@@ -86,8 +132,10 @@ Rectangle {
     }
     width: Math.min(alvo[0], areaL - 2 * folga)
     height: Math.min(alvo[1], areaA - 2 * folga)
-    readonly property bool compacta: ["painel", "confirmar"].indexOf(vista) < 0
-    radius: Math.min(28, height / 2)
+    readonly property bool compacta: ["painel", "confirmar", "musica"].indexOf(vista) < 0
+    radius: ilha ? (naBarra ? 12 : 26) : Math.min(28, height / 2)
+    topLeftRadius: ilha ? 0 : radius
+    topRightRadius: topLeftRadius
 
     component Mola: NumberAnimation {
         duration: card.reduzir ? 90 : 340
@@ -172,7 +220,7 @@ Rectangle {
 
     function dentro(v, tamanho, area) { return Math.max(0, Math.min(v, area - tamanho)); }
     x: encaixado ? Math.round((areaL - width) / 2) : dentro(cx - width / 2, width, areaL)
-    y: encaixado ? (telaOcupada ? 0 : barra) + folga : dentro(embaixo ? cy + 17 - height : cy - 17, height, areaA)
+    y: encaixado ? (ilha ? 0 : folga) : dentro(embaixo ? cy + 17 - height : cy - 17, height, areaA)
     Behavior on cx { enabled: card.pronto && !card.arrastando; Mola {} }
     Behavior on cy { enabled: card.pronto && !card.arrastando; Mola {} }
 
@@ -216,6 +264,7 @@ Rectangle {
     property bool comTeclado: false
     readonly property bool aceitaTeclado: vista === "painel" || vista === "confirmar"
     onAceitaTecladoChanged: if (!aceitaTeclado) comTeclado = false
+    onComTecladoChanged: if (comTeclado) abertoPorMouse = false
     function pegarTeclado() {
         if (!aceitaTeclado)
             return;
@@ -229,6 +278,7 @@ Rectangle {
     }
     function abrirCampo() {
         mostrandoVolume = false;
+        aba = "sputnik";
         aberto = true;
         pegarTeclado();
     }
@@ -240,13 +290,13 @@ Rectangle {
             fechar();
     }
     function fechar() {
-        aberto = mostrarPedido = false;
+        aberto = abertoPorMouse = mostrarPedido = false;
         if (estado === "respondendo")
             modelo.enviar({ t: "fechar" });
     }
 
     // ── aparência ──
-    color: "black"
+    color: encaixado ? corBarra : "black"
     clip: true
 
     // Relógio único das animações contínuas, a 30 quadros por segundo de propósito: a superfície
@@ -268,6 +318,31 @@ Rectangle {
         property real forca: ["ouvindo", "pensando"].indexOf(card.vista) >= 0 ? 0.6 : card.compacta ? 0.45 : 0.2
         Behavior on forca { NumberAnimation { duration: 400 } }
         fragmentShader: card.fundo === "malha" ? "malha.frag.qsb" : "grade.frag.qsb"
+    }
+
+    // A ilha tem um degradê: a cor do Sputnik ou, com a música aberta, a da capa.
+    Rectangle {
+        id: degrade
+        property color tom: card.corIlha
+        Behavior on tom { ColorAnimation { duration: 250 } }
+        // Fechando, fica a cor que estava.
+        Binding on tom {
+            when: !card.naBarra
+            value: card.vista === "musica" ? musica.cor : card.corIlha
+            restoreMode: Binding.RestoreNone
+        }
+        anchors.fill: parent
+        bottomLeftRadius: card.radius
+        bottomRightRadius: card.radius
+        opacity: card.ilha && !card.naBarra ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 250 } }
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: Qt.alpha(degrade.tom, 0.85) }
+            GradientStop { position: 0.45; color: Qt.alpha(degrade.tom, 0.35) }
+            GradientStop { position: 1; color: Qt.alpha(degrade.tom, 0.12) }
+        }
     }
 
     // ── arrastar e clicar ──
@@ -316,6 +391,10 @@ Rectangle {
     }
 
     function clicado() {
+        if (ilha && (vista === "painel" || vista === "musica")) {
+            pegarTeclado();     // o clique usa a ilha; ela fecha com Esc, com um clique fora ou quando o mouse sai
+            return;
+        }
         if (vista === "confirmar")
             pegarTeclado();
         if (vista === "confirmar" || vista === "ouvindo")
@@ -324,6 +403,100 @@ Rectangle {
             fechar();
         else
             aberto = true;
+    }
+
+    // ── cabeçalho da ilha: a data e a hora que ela cobriu, e as duas abas ──
+    Item {
+        anchors { left: parent.left; right: parent.right; top: parent.top }
+        height: card.cabeca
+        visible: card.ilha
+        opacity: card.naBarra ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: card.naBarra ? 80 : 220 } }
+
+        SystemClock { id: relogio; enabled: card.visible && card.ilha; precision: SystemClock.Minutes }
+        component Canto: Text {
+            anchors.verticalCenter: parent.verticalCenter
+            color: Qt.rgba(1, 1, 1, 0.7)
+            font { family: "monospace"; pixelSize: 11; weight: Font.Bold; letterSpacing: 1 }
+        }
+        Canto {
+            anchors { left: parent.left; leftMargin: 22 }
+            text: relogio.date.toLocaleDateString(Qt.locale("pt_BR"), "ddd dd MMM").replace(/\./g, "").toUpperCase()
+        }
+        Canto {
+            anchors { right: parent.right; rightMargin: 22 }
+            text: Qt.formatTime(relogio.date, "hh:mm")
+        }
+        Row {
+            anchors.centerIn: parent
+            spacing: 4
+            visible: card.vista === "painel" || card.vista === "musica"
+            Repeater {
+                model: ["sputnik", "musica"]
+                Rectangle {
+                    id: botaoAba
+                    required property string modelData
+                    readonly property bool atual: (card.vista === "musica") === (modelData === "musica")
+                    width: 46; height: 20; radius: 10
+                    color: Qt.rgba(1, 1, 1, atual ? 0.18 : dedoAba.containsMouse ? 0.1 : 0)
+                    Row {
+                        anchors.centerIn: parent
+                        visible: botaoAba.modelData === "sputnik"
+                        spacing: 4
+                        Repeater { model: 2; Rectangle { width: 4; height: 8; radius: 2; opacity: botaoAba.atual ? 1 : 0.6 } }
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: botaoAba.modelData === "musica"
+                        text: "♫"
+                        color: "white"
+                        opacity: botaoAba.atual ? 1 : 0.6
+                        font.pixelSize: 14
+                    }
+                    MouseArea {
+                        id: dedoAba
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { card.aba = botaoAba.modelData; card.aberto = true; }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── rosto: só na ilha, ao lado da conversa ──
+    Vista {
+        id: rosto
+        ativa: card.ilha && (card.vista === "painel" || card.vista === "confirmar")
+        reduzir: card.reduzir
+        Rosto {
+            width: card.larguraRosto
+            height: parent.height
+            modelo: card.modelo
+            ativa: rosto.ativa
+            reduzir: card.reduzir
+            destaque: card.corViva
+            ponteiro: card.ponteiro
+            centro: Qt.point(card.x + width / 2, card.cabeca + 62)
+        }
+    }
+
+    // ── música ──
+    Vista {
+        id: vistaMusica
+        ativa: card.vista === "musica"
+        reduzir: card.reduzir
+        anchors.fill: undefined
+        y: card.cabeca
+        width: card.larguraIlha
+        height: 180
+        Musica {
+            id: musica
+            anchors.fill: parent
+            ativa: vistaMusica.ativa
+            comando: card.comandoMusica
+        }
     }
 
     // ── repouso ──
@@ -493,7 +666,7 @@ Rectangle {
     component Carregando: Bolinha {
         width: 24; height: 24
         giro: card.tempo * 260 % 360
-        cor: card.destaque
+        cor: card.corViva
         enabled: false      // só enfeite: o clique é do card
     }
 
@@ -510,7 +683,7 @@ Rectangle {
                 situacao: model.situacao
                 progresso: model.progresso
                 giro: card.tempo * 260 % 360
-                cor: card.destaque
+                cor: card.corViva
                 onClicada: fila.escolhida(model.tid)
             }
         }
@@ -535,7 +708,7 @@ Rectangle {
             id: pontoErro
             anchors { left: parent.left; leftMargin: 22; verticalCenter: parent.verticalCenter }
             width: 8; height: 8; radius: 4
-            color: card.perigo
+            color: card.ilha ? card.corViva : card.perigo
         }
         Text {
             anchors { left: pontoErro.right; leftMargin: 12; right: botaoErro.visible ? botaoErro.left : parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
@@ -566,8 +739,10 @@ Rectangle {
         reduzir: card.reduzir
         // Largura fixa: o texto não pode se reorganizar enquanto a forma cresce.
         anchors.fill: undefined
+        x: card.ilha ? card.larguraRosto : 0
+        y: card.cabeca
         width: 420
-        height: card.height
+        height: card.height - card.cabeca
 
         Item {
             id: topo
@@ -597,7 +772,7 @@ Rectangle {
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 spacing: 8
                 Botao {
-                    visible: card.variosMonitores
+                    visible: card.variosMonitores && !card.encaixado
                     implicitHeight: 26
                     texto: "Outro monitor"
                     onClicado: card.outroMonitor()
@@ -784,7 +959,7 @@ Rectangle {
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: "↗ " + (modelData.titulo || modelData.url)
-                        color: card.destaque
+                        color: card.corViva
                         font { family: card.fonte; pixelSize: 12; underline: areaFonte.containsMouse }
                         MouseArea {
                             id: areaFonte
@@ -804,7 +979,7 @@ Rectangle {
             height: 38
             radius: 19
             color: Qt.rgba(1, 1, 1, 0.09)
-            border { width: 1; color: campo.activeFocus ? Qt.alpha(card.destaque, 0.6) : "transparent" }
+            border { width: 1; color: campo.activeFocus ? Qt.alpha(card.corViva, 0.6) : "transparent" }
             TextInput {
                 id: campo
                 anchors { fill: parent; leftMargin: 16; rightMargin: 42 }
@@ -833,7 +1008,7 @@ Rectangle {
             Text {
                 anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
                 visible: campo.text === ""
-                text: !card.modelo.ligado ? "O Sputnik está desligado" : card.modelo.janela ? "Pode falar, estou ouvindo" : "Pergunte ou peça algo"
+                text: !card.modelo.ligado ? "O Sputnik está desligado" : card.estado === "ouvindo" ? card.modelo.parcial || "Ouvindo…" : card.modelo.janela ? "Pode falar, estou ouvindo" : "Pergunte ou peça algo"
                 color: card.modelo.janela ? card.corOuvindo : card.apagado
                 font { family: card.fonte; pixelSize: 14 }
             }
@@ -900,8 +1075,10 @@ Rectangle {
         ativa: card.vista === "confirmar"
         reduzir: card.reduzir
         anchors.fill: undefined
+        x: card.ilha ? card.larguraRosto : 0
+        y: card.cabeca
         width: 420
-        height: card.height
+        height: card.height - card.cabeca
         focus: ativa
         Keys.onEscapePressed: card.escapar()
 
@@ -987,7 +1164,7 @@ Rectangle {
     // Em estados expandidos as tarefas continuam à vista, menores.
     Bolinhas {
         x: parent.width - width - 18
-        y: card.vista === "erro" ? parent.height - height - 5 : 8
+        y: card.vista === "erro" ? parent.height - height - 5 : card.cabeca + 8
         tamanho: 12
         spacing: 4
         visible: ["ouvindo", "erro", "confirmar"].indexOf(card.vista) >= 0

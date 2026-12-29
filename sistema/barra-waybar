@@ -11,7 +11,8 @@
     "on-click": "~/.local/share/sputnik/programa/sistema/barra-waybar parar"
   }
 
-Para o card descer da barra em vez de flutuar: "barra": <altura em pixels> em ~/.config/sputnik/card.json.
+Para o card crescer da barra em vez de flutuar, em ~/.config/sputnik/card.json: "barra" (altura em pixels),
+"corBarra" e "filete" (raio dos cantos de fora, se ela tiver). Para abrir só de passar o mouse: sistema/compilar-barra.
 """
 import html
 import json
@@ -211,6 +212,9 @@ if __name__ == "__main__":
                 sys.exit(subprocess.run(["qs", "-p", CARD, "ipc", "call", "sputnik", "barra"], check=False).returncode)
             case ["parar"]:
                 parar()
+            case ["mouse", modulo, largura]:       # quem chama é o sensor de sistema/barra-mouse
+                sys.exit(subprocess.run(["qs", "-p", CARD, "ipc", "call", "sputnik", "barraMouse", modulo, largura],
+                                        check=False).returncode)
             case _:
                 print(__doc__)
                 sys.exit(2)
