@@ -1,15 +1,15 @@
 // Módulo CFFI da Waybar, sem nada próprio à vista. Faz o que os módulos "custom" dela não fazem:
-// avisa quando o mouse para em cima de outros módulos e desenha a onda da voz no lugar do texto do
+// mede a parte da barra que a ilha vai cobrir e desenha a onda da voz no lugar do texto do
 // "custom/sputnik" enquanto há voz, na cor que o CSS da barra dá a ele. No "custom/media", troca o ícone por
 // barrinhas que dançam enquanto ele tem a classe "playing". Compile com sistema/compilar-barra.
 //
 //   "cffi/sputnik": {
 //     "module_path": "<casa>/.local/share/sputnik/barra/libsputnikbarra.so",
 //     "modulos": "custom-sputnik custom-media clock custom-notifications",
-//     "comando": "<casa>/.local/share/sputnik/programa/sistema/barra-waybar mouse"
+//     "comando": "<casa>/.local/share/sputnik/programa/sistema/barra-waybar medida"
 //   }
 //
-// Roda: comando <módulo> <largura da parte da barra onde ele está>
+// Roda: comando <largura da parte da barra onde os módulos estão>
 #include <errno.h>
 #include <glib-unix.h>
 #include <gtk/gtk.h>
@@ -33,7 +33,7 @@ typedef struct {
 } wbcffi_config_entry;
 const size_t wbcffi_version = 1;
 
-enum { MAXIMO = 8, ESPERA_MS = 130, PROCURAR_MS = 400, TENTATIVAS = 25, COMPASSO_MS = 40 };
+enum { MAXIMO = 8, PROCURAR_MS = 400, TENTATIVAS = 25, COMPASSO_MS = 40 };
 enum { BANDAS = 64, LADO = 24, LIGAR_S = 3, LINHA_MAXIMA = 1 << 22 };
 static const char ONDE[] = "custom-sputnik";        // o módulo onde a onda aparece
 static const char MUSICA[] = "custom-media";        // e o das barrinhas da música
@@ -44,8 +44,8 @@ typedef struct {
     char **modulos;
     char *comando, *socket;
     GtkWidget *caixas[MAXIMO];      // fica NULL sozinho se a Waybar destruir o módulo antes de nós
-    guint procura, espera;
-    int tentativas, alvo;
+    guint procura;
+    int tentativas;
 
     // A onda. `texto` é o rótulo do módulo; fica NULL sozinho, como as caixas.
     GtkWidget *texto;
@@ -84,38 +84,22 @@ static int largura_do_pedaco(GtkWidget *w) {
     return gtk_widget_get_allocated_width(w);
 }
 
-static gboolean avisar(gpointer dados) {
+// Conta ao card a largura desse pedaço, de onde a ilha nasce. O mouse chega ao módulo antes do clique, e a
+// largura só muda quando uma gaveta da barra abre ou fecha: quase nunca há o que contar.
+static gboolean chegou(GtkWidget *w, GdkEventCrossing *e, gpointer dados) {
+    (void)e;
+    static int contada = 0;
     Sensor *s = dados;
-    s->espera = 0;
-    GtkWidget *w = s->caixas[s->alvo];
-    if (!w)
-        return G_SOURCE_REMOVE;
-    char *linha = g_strdup_printf("%s %s %d", s->comando, s->modulos[s->alvo], largura_do_pedaco(w));
+    int largura = largura_do_pedaco(w);
+    if (largura == contada)
+        return FALSE;
+    contada = largura;
+    char *linha = g_strdup_printf("%s %d", s->comando, largura);
     char **args = NULL;
     if (g_shell_parse_argv(linha, NULL, &args, NULL))
         g_spawn_async(NULL, args, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
     g_strfreev(args);
     g_free(linha);
-    return G_SOURCE_REMOVE;
-}
-
-static void largar(Sensor *s) {
-    if (s->espera)
-        g_source_remove(s->espera);
-    s->espera = 0;
-}
-
-static gboolean cruzou(GtkWidget *w, GdkEventCrossing *e, gpointer dados) {
-    Sensor *s = dados;
-    if (e->detail == GDK_NOTIFY_INFERIOR)
-        return FALSE;
-    largar(s);
-    if (e->type == GDK_ENTER_NOTIFY)
-        for (int i = 0; i < MAXIMO; i++)
-            if (s->caixas[i] == w) {
-                s->alvo = i;
-                s->espera = g_timeout_add(ESPERA_MS, avisar, s);    // só passando por cima não conta
-            }
     return FALSE;       // o realce e os cliques continuam com a Waybar
 }
 
@@ -364,9 +348,8 @@ static gboolean procurar(gpointer dados) {
         }
         s->caixas[i] = caixa;
         g_object_add_weak_pointer(G_OBJECT(caixa), (gpointer *)&s->caixas[i]);
-        gtk_widget_add_events(caixa, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
-        g_signal_connect(caixa, "enter-notify-event", G_CALLBACK(cruzou), s);
-        g_signal_connect(caixa, "leave-notify-event", G_CALLBACK(cruzou), s);
+        gtk_widget_add_events(caixa, GDK_ENTER_NOTIFY_MASK);
+        g_signal_connect(caixa, "enter-notify-event", G_CALLBACK(chegou), s);
     }
     if (falta && ++s->tentativas < TENTATIVAS)
         return G_SOURCE_CONTINUE;
@@ -401,7 +384,6 @@ void wbcffi_deinit(void *instancia) {
     Sensor *s = instancia;
     if (!s)
         return;
-    largar(s);
     if (s->procura)
         g_source_remove(s->procura);
     if (s->ligar)

@@ -72,7 +72,12 @@ Rectangle {
     readonly property bool transcrevendo: vista === "ouvindo" && jaFalou && !modelo.voz
     readonly property bool falandoAgora: vista === "ouvindo" && modelo.voz
     onFalandoAgoraChanged: if (falandoAgora) jaFalou = true
-    onVistaChanged: if (vista !== "ouvindo") jaFalou = false
+    onVistaChanged: {
+        if (vista !== "ouvindo")
+            jaFalou = false;
+        if (comTeclado && (pagina || vista === "painel"))
+            pegarTeclado();     // trocou de aba: as teclas vão para a nova
+    }
 
     // Na barra: o que cabe nela aparece lá, e o card some. Quando há o que ler ou responder, a própria barra
     // parece crescer: a ilha nasce em cima dela, colada no topo e do mesmo tamanho.
@@ -97,15 +102,9 @@ Rectangle {
         }
     }
 
-    function abrirPeloMouse(qual) {
-        if (ditando || vista === "confirmar" || (aberto && comTeclado))
-            return;
-        aba = qual;
-        aberto = true;
-    }
     readonly property bool mouseDentro: ponteiro.x >= x - 6 && ponteiro.x < x + width + 6 && ponteiro.y < y + height + 6
-    // Só o teclado segura a ilha aberta, e um clique fora o tira dela. Sem ele, fecha quando o mouse sai, não
-    // importa como abriu nem por que o teclado se foi (outra aba, um erro que passou por cima).
+    // Só o teclado segura a ilha aberta, e um clique fora o tira dela. Se ele se foi por outro motivo (um erro que
+    // passou por cima), ela fecha quando o mouse sai, para nunca ficar presa.
     Timer {
         interval: 350
         running: card.ilha && card.aberto && !card.comTeclado && !card.mouseDentro
@@ -270,7 +269,7 @@ Rectangle {
     // Só depois de a pessoa clicar no card ou usar o atalho. Um card que abre embaixo do mouse
     // não pode tomar o teclado de quem está digitando em outra janela.
     property bool comTeclado: false
-    readonly property bool aceitaTeclado: vista === "painel" || vista === "confirmar"
+    readonly property bool aceitaTeclado: vista === "painel" || vista === "confirmar" || pagina
     onAceitaTecladoChanged: if (!aceitaTeclado) comTeclado = false
     function pegarTeclado() {
         if (!aceitaTeclado)
@@ -279,13 +278,15 @@ Rectangle {
         if (vista === "painel") {
             aberto = true;   // em uso: não fecha sozinho quando a resposta termina
             campo.forceActiveFocus();
+        } else if (pagina) {
+            teclas.forceActiveFocus();
         } else {
             confirmar.forceActiveFocus();
         }
     }
-    function abrirCampo() {
+    function abrirPagina(qual) {
         mostrandoVolume = false;
-        aba = "sputnik";
+        aba = qual;
         aberto = true;
         pegarTeclado();
     }
@@ -408,7 +409,7 @@ Rectangle {
 
     function clicado() {
         if (ilha && (vista === "painel" || pagina)) {
-            pegarTeclado();     // o clique usa a ilha; ela fecha com Esc, com um clique fora ou quando o mouse sai
+            pegarTeclado();     // o clique usa a ilha; ela fecha com Esc ou com um clique fora
             return;
         }
         if (vista === "confirmar")
@@ -493,7 +494,7 @@ Rectangle {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: { card.aba = botaoAba.modelData; card.aberto = true; }
+                        onClicked: card.abrirPagina(botaoAba.modelData)
                     }
                 }
             }
@@ -515,6 +516,15 @@ Rectangle {
             ponteiro: card.ponteiro
             centro: Qt.point(card.x + width / 2, card.cabeca + 62)
         }
+    }
+
+    // As teclas das páginas. O painel e a confirmação têm as suas.
+    Item {
+        id: teclas
+        Keys.onEscapePressed: card.escapar()
+        Keys.onLeftPressed: if (card.vista === "calendario") calendario.salto--
+        Keys.onRightPressed: if (card.vista === "calendario") calendario.salto++
+        Keys.onSpacePressed: if (card.vista === "musica" && musica.tocador) musica.tocador.togglePlaying()
     }
 
     // ── música ──
@@ -544,6 +554,7 @@ Rectangle {
         width: card.larguraIlha
         height: 220
         Calendario {
+            id: calendario
             anchors.fill: parent
             ativa: vistaCalendario.ativa
             hoje: relogio.date

@@ -103,3 +103,12 @@ def test_musica_encerra_o_playerctl_com_a_barra(tmp_path):
     assert p.wait(3) == 0
     with pytest.raises(ProcessLookupError):
         os.kill(int((tmp_path / "pid").read_text()), 0)
+
+
+@pytest.mark.parametrize("args, chamada", [(["abrir"], "barra custom-sputnik"), (["abrir", "clock"], "barra clock"), (["medida", "512"], "medida 512")])
+def test_chama_o_card(tmp_path, args, chamada):
+    falso = tmp_path / "qs"
+    falso.write_text('#!/bin/sh\necho "$@"\n')
+    falso.chmod(0o755)
+    r = subprocess.run([str(ARQUIVO), *args], capture_output=True, text=True, env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
+    assert r.returncode == 0 and r.stdout.strip().endswith("ipc call sputnik " + chamada)

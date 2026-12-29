@@ -11,11 +11,14 @@
     "on-click": "~/.local/share/sputnik/programa/sistema/barra-waybar parar"
   },
   "custom/media": {
-    "exec": "~/.local/share/sputnik/programa/sistema/barra-waybar musica", "return-type": "json", "restart-interval": 3
+    "exec": "~/.local/share/sputnik/programa/sistema/barra-waybar musica", "return-type": "json", "restart-interval": 3,
+    "on-click": "~/.local/share/sputnik/programa/sistema/barra-waybar abrir custom-media"
   }
 
+Também abrem uma página: abrir clock (calendário) e abrir custom-notifications.
+
 Para o card crescer da barra em vez de flutuar, em ~/.config/sputnik/card.json: "barra" (altura em pixels),
-"corBarra" e "filete" (raio dos cantos de fora, se ela tiver). Para abrir só de passar o mouse: sistema/compilar-barra.
+"corBarra" e "filete" (raio dos cantos de fora, se ela tiver). Para a onda e as barrinhas animadas: sistema/compilar-barra.
 """
 import html
 import json
@@ -28,6 +31,7 @@ import time
 
 SOCKET = (os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") + "/sputnik/cerebro.sock"
 CARD = os.environ.get("SPUTNIK_CARD") or os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "card")
+IPC = ["qs", "-p", CARD, "ipc", "call", "sputnik"]
 QUADRO = 0.1            # segundos entre dois desenhos de uma animação
 TENTAR = 2
 NIVEIS = "▁▂▃▄▅▆▇█"
@@ -241,13 +245,12 @@ if __name__ == "__main__":
                 acompanhar("botao")
             case ["musica"]:
                 acompanhar_musica()
-            case ["abrir"]:
-                sys.exit(subprocess.run(["qs", "-p", CARD, "ipc", "call", "sputnik", "barra"], check=False).returncode)
+            case ["abrir", *modulo] if len(modulo) < 2:
+                sys.exit(subprocess.run([*IPC, "barra", *(modulo or ["custom-sputnik"])], check=False).returncode)
             case ["parar"]:
                 parar()
-            case ["mouse", modulo, largura]:       # quem chama é o sensor de sistema/barra-mouse
-                sys.exit(subprocess.run(["qs", "-p", CARD, "ipc", "call", "sputnik", "barraMouse", modulo, largura],
-                                        check=False).returncode)
+            case ["medida", largura]:       # quem chama é o complemento de sistema/barra-mouse
+                sys.exit(subprocess.run([*IPC, "medida", largura], check=False).returncode)
             case _:
                 print(__doc__)
                 sys.exit(2)

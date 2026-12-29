@@ -77,7 +77,7 @@ if [ -x "$aqui/compilar-particulas" ] && command -v cmake >/dev/null && command 
     faz "$aqui/compilar-particulas" || diz "   As partículas não compilaram: o modo tela cheia fica sem a figura."
 fi
 if command -v waybar >/dev/null && command -v cc >/dev/null && pkg-config --exists gtk+-3.0 2>/dev/null; then
-    faz "$aqui/compilar-barra" || diz "   O sensor da Waybar não compilou: na barra, o Sputnik abre só com clique."
+    faz "$aqui/compilar-barra" || diz "   O complemento da Waybar não compilou: a barra fica sem as animações."
 fi
 
 titulo "4. Serviços e comando"

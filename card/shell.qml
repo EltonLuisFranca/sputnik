@@ -174,26 +174,24 @@ ShellRoot {
     IpcHandler {
         target: "sputnik"
         function receber(json: string): void { dados.receberTexto(json); }
-        function texto(): void { card.abrirCampo(); }
-        // O mouse parou num módulo da barra (sistema/barra-mouse).
-        function barraMouse(modulo: string, largura: int): void {
+        function texto(): void { card.abrirPagina("sputnik"); }
+        // A largura da parte da barra que a ilha cobre (sistema/barra-mouse).
+        function medida(largura: int): void {
             if (largura > 0 && largura !== posicao.larguraBarra) {
                 posicao.larguraBarra = largura;
                 arquivoPosicao.writeAdapter();
             }
-            if (!card.aberto || !card.comTeclado)
-                raiz.irParaOMouse();
-            mouse.acordar();
-            card.abrirPeloMouse({ "custom-media": "musica", "custom-macdate": "calendario", clock: "calendario",
-                "custom-notifications": "notificacoes" }[modulo] || "sputnik");
         }
-        // Clicou no Sputnik da barra: abre no monitor do clique, ou fecha se já estava aberto nele.
-        function barra(): void {
+        // Clicou num módulo da barra: abre a página dele no monitor do clique, ou fecha se ela já estava lá.
+        function barra(modulo: string): void {
+            const pagina = { "custom-media": "musica", "custom-macdate": "calendario", clock: "calendario",
+                "custom-notifications": "notificacoes" }[modulo] || "sputnik";
             const mudou = raiz.irParaOMouse();
-            if (!mudou && card.vista === "painel")
+            mouse.acordar();
+            if (!mudou && card.vista === (pagina === "sputnik" ? "painel" : pagina))
                 card.fechar();
             else
-                card.abrirCampo();
+                card.abrirPagina(pagina);
         }
         function alternar(): void { card.aberto = !card.aberto; }
         function mudo(): void { dados.alternarMudo(); }

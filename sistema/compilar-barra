@@ -1,6 +1,6 @@
 #!/bin/bash
-# Compila o complemento da Waybar (sistema/barra-mouse). Opcional: sem ele, o Sputnik na barra abre só com
-# clique, e a onda da voz é feita de letras. Não instala nada no sistema. Precisa de um compilador C, pkg-config e GTK 3.
+# Compila o complemento da Waybar (sistema/barra-mouse). Opcional: sem ele, a onda da voz é feita
+# de letras, e o ícone da música fica parado. Não instala nada no sistema. Precisa de um compilador C, pkg-config e GTK 3.
 set -euo pipefail
 aqui=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 destino="${XDG_DATA_HOME:-$HOME/.local/share}/sputnik/barra"
