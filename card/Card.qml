@@ -93,6 +93,7 @@ Rectangle {
     readonly property var paginas: ["musica", "calendario", "notificacoes"].concat(extras.map(e => e.nome))
     readonly property int qualExtra: extras.findIndex(e => e.nome === vista)
     readonly property var vistaExtra: qualExtra >= 0 && qualExtra < vistasExtras.count ? vistasExtras.itemAt(qualExtra) : null
+    readonly property var paginaExtra: vistaExtra ? vistaExtra.item : null
     readonly property bool pagina: paginas.indexOf(vista) >= 0
     readonly property bool naBarra: ilha && (vista === "ouvindo" ? !modelo.parcial && !modelo.ditando
         : ["repouso", "mudo", "percebeu", "pensando", "trabalhando", "relogio"].indexOf(vista) >= 0)
@@ -311,14 +312,18 @@ Rectangle {
             confirmar.forceActiveFocus();
         }
     }
-    function abrirPagina(qual) {
+    function abrirPagina(qual, parte) {
         mostrandoVolume = false;
         aba = qual;
         aberto = true;
         pegarTeclado();
+        if (paginaExtra && paginaExtra.abrirParte)
+            paginaExtra.abrirParte(parte || "");
     }
 
     function escapar() {
+        if (paginaExtra && paginaExtra.voltar && paginaExtra.voltar())
+            return;
         if (vista === "confirmar")
             modelo.responder(modelo.confirmacao.id, false);
         else
@@ -579,10 +584,20 @@ Rectangle {
     // As teclas das páginas. O painel e a confirmação têm as suas.
     Item {
         id: teclas
-        Keys.onEscapePressed: card.escapar()
-        Keys.onLeftPressed: if (card.vista === "calendario") calendario.salto--
-        Keys.onRightPressed: if (card.vista === "calendario") calendario.salto++
-        Keys.onSpacePressed: if (card.vista === "musica" && musica.tocador) musica.tocador.togglePlaying()
+        Keys.onPressed: e => {
+            const mes = { [Qt.Key_Left]: -1, [Qt.Key_Right]: 1 }[e.key];
+            if (e.key === Qt.Key_Escape)
+                card.escapar();
+            else if (card.paginaExtra)
+                return void (e.accepted = !!card.paginaExtra.tecla && !!card.paginaExtra.tecla(e));
+            else if (card.vista === "calendario" && mes)
+                calendario.salto += mes;
+            else if (card.vista === "musica" && e.key === Qt.Key_Space && musica.tocador)
+                musica.tocador.togglePlaying();
+            else
+                return;
+            e.accepted = true;
+        }
     }
 
     // ── música ──
@@ -648,6 +663,7 @@ Rectangle {
         Vista {
             id: vistaDela
             required property var modelData
+            property alias item: paginaDela.item
             readonly property real altura: paginaDela.item ? paginaDela.item.alturaIdeal || 200 : 100
             readonly property real largura: Math.max(card.larguraIlha, paginaDela.item ? paginaDela.item.larguraIdeal || 0 : 0)
             ativa: card.vista === modelData.nome

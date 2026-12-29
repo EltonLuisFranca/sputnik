@@ -126,6 +126,12 @@ A ilha da barra aceita abas extras, que ficam fora do projeto. Em `~/.config/spu
 - `property var card`, `property bool ativa` e `property real entrada`: o card preenche. `entrada` vai de 0 a 1 enquanto a página aparece;
 - `alturaIdeal` e, se quiser, `larguraIdeal`: o tamanho do conteúdo, e a ilha acompanha.
 
+E, se precisar, também:
+
+- `property string parte` e `function abrirParte(parte)`, para uma página com partes. `"partes": { "pulseaudio": "som" }` no `card.json` faz o clique nesse módulo abrir a página direto na parte `som`;
+- `function voltar()`: o Esc chama antes de fechar a ilha. Devolva `true` se havia para onde voltar;
+- `function tecla(e)`: recebe as outras teclas. Devolva `true` se usou.
+
 A página roda dentro do card, com os poderes dele: só use arquivo seu. Se ela tiver um erro, a aba diz isso e o resto continua.
 
 ## Quando algo falta

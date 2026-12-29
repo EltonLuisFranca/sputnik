@@ -37,7 +37,7 @@ ShellRoot {
             property string corCalendario: "#3f7cf4"
             property string corNotificacoes: "#8b5cf6"
             property string comandoMusica: "spotify"
-            property var paginas: []            // extras: [{ nome, arquivo, icone, cor, modulo }]
+            property var paginas: []            // extras: [{ nome, arquivo, icone, cor, modulo, partes }]
         }
     }
 
@@ -188,15 +188,17 @@ ShellRoot {
         }
         // Clicou num módulo da barra: abre a página dele no monitor do clique, ou fecha se ela já estava lá.
         function barra(modulo: string): void {
-            const extra = raiz.extras.find(e => e.modulo === modulo);
+            const extra = raiz.extras.find(e => e.modulo === modulo || (e.partes || {})[modulo]);
+            const parte = extra && (extra.partes || {})[modulo] || "";
             const pagina = extra ? extra.nome : { "custom-media": "musica", "custom-macdate": "calendario", clock: "calendario",
                 "custom-notifications": "notificacoes" }[modulo] || "sputnik";
             const mudou = raiz.irParaOMouse();
             mouse.acordar();
-            if (!mudou && card.vista === (pagina === "sputnik" ? "painel" : pagina))
+            const naParte = !card.paginaExtra || (card.paginaExtra.parte || "") === parte;
+            if (!mudou && naParte && card.vista === (pagina === "sputnik" ? "painel" : pagina))
                 card.fechar();
             else
-                card.abrirPagina(pagina);
+                card.abrirPagina(pagina, parte);
         }
         function alternar(): void { card.aberto = !card.aberto; }
         function mudo(): void { dados.alternarMudo(); }
