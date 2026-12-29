@@ -158,10 +158,6 @@ class Maestro:
             if a.resposta.texto and not a.agindo and a.execucao:
                 a.execucao.cancel()
 
-    @property
-    def agindo(self) -> bool:
-        return any(a.agindo for a in self.atendimentos)
-
     async def parar(self) -> None:
         execucoes = [a.execucao for a in self.atendimentos if a.execucao]
         for e in execucoes:

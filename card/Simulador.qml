@@ -53,6 +53,10 @@ Scope {
                 s.ir("respondendo");
             else if (msg.t === "resposta" || msg.t === "fechar" || msg.t === "acao_erro")
                 s.ir("repouso");
+            else if (msg.t === "parar") {
+                s.tarefas(0);
+                s.ir("repouso");
+            }
             else if (msg.t === "relogio") {
                 const r = s.contagem;
                 const agora = Date.now() / 1000;

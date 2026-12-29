@@ -82,6 +82,13 @@ Scope {
                 sourceComponent: Debug { modelo: raiz.modelo; escala: palco.escala; alturaMaxima: palco.height * 0.36 }
             }
 
+            Parar {
+                anchors { verticalCenter: fechar.verticalCenter; right: fechar.left; rightMargin: 8 * palco.escala }
+                width: 34 * palco.escala; height: width
+                visible: raiz.modelo.ocupado
+                onClicado: raiz.modelo.parar()
+            }
+
             // ── fechar ──
             Item {
                 id: fechar

@@ -65,7 +65,7 @@ Rectangle {
         case "percebeu": return [150, 34];
         case "ouvindo": return modelo.ditando ? [380, modelo.parcial ? 100 : 78] : [300, modelo.parcial ? 78 : 56];
         case "pensando": return [120, 40];
-        case "trabalhando": return [Math.max(200, 60 + Math.min(6, modelo.tarefas.count) * 26), 40];
+        case "trabalhando": return [Math.max(200, 84 + Math.min(6, modelo.tarefas.count) * 26), 40];
         case "painel": return [420, Math.min(480, painel.alturaIdeal)];
         case "confirmar": return [420, Math.min(480, confirmar.alturaIdeal)];
         case "erro": return [340, 72];
@@ -471,6 +471,13 @@ Rectangle {
         ativa: card.vista === "pensando"
         reduzir: card.reduzir
         Carregando { anchors.centerIn: parent }
+        PararNaPilula {}
+    }
+
+    component PararNaPilula: Parar {
+        anchors { right: parent.right; rightMargin: 7; verticalCenter: parent.verticalCenter }
+        visible: card.modelo.ocupado
+        onClicado: card.modelo.parar()
     }
 
     component Carregando: Bolinha {
@@ -507,6 +514,7 @@ Rectangle {
             anchors.centerIn: parent
             onEscolhida: tid => { painel.tarefaAberta = tid; card.aberto = true; }
         }
+        PararNaPilula {}
     }
 
     // ── erro ──
@@ -583,6 +591,13 @@ Rectangle {
                     implicitHeight: 26
                     texto: "Outro monitor"
                     onClicado: card.outroMonitor()
+                }
+                Botao {
+                    visible: card.modelo.ocupado
+                    implicitHeight: 26
+                    texto: "■  Parar"
+                    fundo: Qt.alpha(card.perigo, 0.45)
+                    onClicado: card.modelo.parar()
                 }
                 Rectangle {
                     width: 26; height: 26; radius: 13

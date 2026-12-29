@@ -156,6 +156,56 @@ async def test_parar_tudo(montar, registro):
     assert c.estados.mudo and ("mudo", True) in voz.eventos and ("calar", None) in voz.eventos
 
 
+async def test_botao_de_parar_mantem_o_microfone(montar, registro):
+    voz = VozFalsa()
+    _, executar = segurar()
+    c, card = await montar(ModeloFalso([chamar("fundo"), dizer("ok"), chamar("lenta"), chamar("gravar")]),
+                           [registro.fazer("lenta", executar=executar),
+                            registro.fazer("fundo", executar=executar, demorada=True),
+                            registro.fazer("gravar", Risco.MUDA)], voz=voz)
+    for texto in ("um", "dois", "três"):
+        card.mandar(t="pedido", texto=texto)
+        await asyncio.sleep(0.03)
+    await card.tipo("confirmar")
+    assert c.maestro.atendimentos and c.gerente.ativas()
+    card.limpar()
+    card.mandar(t="parar")
+    await ate(lambda: "Parei." in card.texto())
+    assert not c.maestro.atendimentos and not c.gerente.ativas() and not c.confirmacoes.pendente
+    assert "gravar" not in registro.nomes()
+    assert c.estados.atual == "repouso" and not c.estados.mudo and ("mudo", True) not in voz.eventos
+
+
+async def test_parar_enquanto_pensa_e_enquanto_responde(montar):
+    async def eterna(_):
+        await asyncio.sleep(30)
+    voz = VozFalsa()
+    modelo = ModeloFalso([eterna, eterna, dizer("palavra. " * 5000)])
+    c, card = await montar(modelo, voz=voz)
+    await ate(lambda: c.saida.voz)
+    card.mandar(t="pedido", texto="um")
+    await card.tipo("estado", estado="pensando")
+    card.mandar(t="parar")
+    await ate(lambda: "Parei." in card.texto())
+    assert c.estados.atual == "repouso" and not voz.ditas
+
+    c.frase("dois")         # por voz, "para" vale mesmo antes de ele usar uma ferramenta
+    await ate(lambda: len(modelo.roteiro) == 1)
+    c.frase("para")
+    await ate(lambda: voz.ditas == ["Parei."])
+    assert not c.maestro.atendimentos
+    c.falando(False)
+
+    card.limpar()
+    c.frase("conta uma história")
+    await ate(lambda: len(voz.ditas) > 1)
+    card.mandar(t="parar")
+    await ate(lambda: not c.maestro.atendimentos)
+    await asyncio.sleep(0.05)
+    assert voz.eventos[-1] == ("calar", None) and not c.estados.janela
+    assert "palavra." in card.texto() and "Parei." not in card.texto()     # o que já escreveu continua lá
+
+
 async def test_resultado_de_ferramenta_demorada_e_resumido_sem_ferramentas(montar, registro):
     f = registro.fazer("chamar_claude", resultado=Resultado("detalhe " * 50, externo=True), demorada=True)
     modelo = ModeloFalso([chamar("chamar_claude"), dizer("Pedi ao Claude."), dizer("O Claude terminou.")])

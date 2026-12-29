@@ -65,6 +65,7 @@ O cálculo está em `04`.
 | Atalho global segurado | fala enquanto segura (dispensa a palavra de ativação) |
 | Clique do meio, ou botão no card aberto | liga e desliga o mudo |
 | Clicar numa bolinha | mostra a tarefa, com botão de cancelar |
+| Botão ■, visível enquanto ele pensa, trabalha ou fala | para tudo o que está em andamento; o microfone continua ligado |
 | Falar enquanto ele responde | ele se cala e ouve |
 | Esc | fecha o card. Durante uma confirmação, equivale a Cancelar |
 

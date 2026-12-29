@@ -49,12 +49,14 @@ Do card para o cérebro:
 {"t":"pedido","texto":"abre o navegador"}
 {"t":"resposta","id":"c1","ok":true}
 {"t":"cancelar","id":"t1"}
+{"t":"parar"}
 {"t":"parar_fala"}
 ```
 
 Regras:
 
 - `sincronizar` devolve tudo o que o card precisa para se desenhar do zero: estado, tarefas, texto atual e confirmação pendente.
+- `parar` larga pedidos, tarefas, confirmações e fala, sem mexer no microfone. `parar_tudo`, do terminal, também o silencia.
 - `onda` é descartável. Se o card estiver lento, jogue fora as antigas. As outras mensagens nunca são descartadas.
 - `progresso` é `null` quando não se sabe. Não invente porcentagem.
 - Mensagem desconhecida é ignorada, com registro no log.

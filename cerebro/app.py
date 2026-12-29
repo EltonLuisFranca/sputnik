@@ -322,6 +322,8 @@ class Cerebro:
                     self._fazer(self.voz.falar_segurando(ligado))
                 elif ligado:
                     self.errar("A voz não está disponível. Escreva o pedido")
+            case "parar":
+                self._fazer(self.parar_execucao())
             case "parar_fala":
                 self._fazer(self.saida.calar())
             case "fechar":
@@ -447,7 +449,7 @@ class Cerebro:
             outro = (lambda: self.pedir(texto, por_voz=por_voz, direto=False)) if certo[0] == "mover" else None
             self._fazer(self._em_tela_cheia(*certo, outro))
             return
-        if self.maestro.agindo and PARAR.match(" ".join(re.findall(r"\w+", simples(texto)))):
+        if self.maestro.pensando and PARAR.match(" ".join(re.findall(r"\w+", simples(texto)))):
             self._parou_de_ouvir()
             self._fazer(self._parar_pedidos(por_voz))
             return
@@ -486,6 +488,20 @@ class Cerebro:
         r = self.saida.nova(por_voz or self.tela_cheia.ligada)
         r.acrescentar("Parei.")
         r.terminar()
+
+    async def parar_execucao(self) -> None:
+        """O botão de parar do card: larga pedidos, tarefas, confirmações e fala. O microfone fica como está.
+        Uma resposta que já estava sendo escrita ou lida continua na tela."""
+        pensando = self.maestro.pensando
+        self._por_voz = self._ouvir_de_novo = False     # clicou para parar: não abre a janela de conversa
+        self.confirmacoes.recusar_todas()
+        await asyncio.gather(self.saida.calar(), self.maestro.parar(), self.gerente.cancelar_todas(),
+                             return_exceptions=True)
+        if pensando and not self.maestro.pensando:
+            r = self.saida.nova(por_voz=False)
+            r.discreta = True       # o card fecha sozinho; a frase só aparece se a pessoa o abriu
+            r.acrescentar("Parei.")
+            r.terminar()
 
     async def parar_tudo(self) -> None:
         """Cancela tarefas e ferramentas em uso, recusa confirmações, cala e corta o microfone.

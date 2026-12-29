@@ -32,6 +32,9 @@ Scope {
     signal volumeMudou()
     property bool falando: false        // o assistente está falando
     property bool ligado: true          // há cérebro do outro lado
+    property int rodando: 0             // tarefas em andamento
+    // Há algo que o botão de parar interrompe.
+    readonly property bool ocupado: ligado && (estado === "pensando" || rodando > 0 || falando || !respostaPronta)
 
     readonly property var estados: ["repouso", "percebeu", "ouvindo", "pensando", "trabalhando",
         "respondendo", "confirmar", "erro"]
@@ -58,6 +61,7 @@ Scope {
         switch (msg.t) {
         case "ola":   // o cérebro vai mandar tudo de novo: esquece o que havia
             listaTarefas.clear();
+            rodando = 0;
             listaRelogios.clear();
             esperando = false;
             pedido = respostaId = resposta = parcial = erroTexto = erroAcao = "";
@@ -141,6 +145,7 @@ Scope {
             break;
         case "tarefa":
             atualizarTarefa(msg);
+            contarTarefas();
             break;
         case "confirmar":
             confirmacao = msg;
@@ -201,6 +206,16 @@ Scope {
         if (dados.situacao !== "removida")
             listaTarefas.append(dados);
     }
+
+    function contarTarefas() {
+        let n = 0;
+        for (let i = 0; i < listaTarefas.count; i++)
+            if (listaTarefas.get(i).situacao === "rodando")
+                n++;
+        rodando = n;
+    }
+
+    function parar() { enviar({ t: "parar" }); }
 
     function alternarMudo() { enviar({ t: "mudo", ligado: !mudo }); }
 
