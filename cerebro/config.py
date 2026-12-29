@@ -34,7 +34,7 @@ PADRAO: dict[str, dict[str, Any]] = {
     },
     "conversa": {
         "passos": 8,
-        "esquecer_apos_min": 10,      # parado por esse tempo, o próximo pedido começa do zero
+        "esquecer_apos_min": 30,      # parado por esse tempo, o próximo pedido começa do zero
         "frases_faladas": 4,
         "grupos": [],                 # vazio: todos
     },

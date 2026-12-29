@@ -6,11 +6,14 @@ O programa precisa entender: `contatos`, `buscar <termo>`, `ler <numero> --limit
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import sys
+import time
 import unicodedata
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +22,7 @@ from cerebro.ferramentas.comum import cortar, inteiro, objeto, texto, visivel
 from cerebro.ferramentas.processos import rodar
 
 _MENSAGEM = re.compile(r"^(\w[\w ]*) \| (\d\d/\d\d \d\d:\d\d):\d\d \| ts=\d+ \| id=\S+ \| (\w+) \| (.*)$")
+REPETIDA_S = 600        # neste tempo, a mesma mensagem não sai de novo para o mesmo contato
 _TIPOS = {"audioMessage": "áudio", "imageMessage": "imagem", "videoMessage": "vídeo", "stickerMessage": "figurinha",
           "documentMessage": "arquivo", "reactionMessage": "reação", "locationMessage": "localização"}
 
@@ -34,6 +38,18 @@ class Contato:
         return f"{visivel(self.nome)[:80]} (+{self.numero})"
 
 
+@dataclass
+class Envio:
+    numero: str
+    mensagem: str
+    quando: float           # relógio de parede, para dizer a hora
+    certo: bool = False     # falso: pode ter saído, sem confirmação
+
+    @property
+    def hora(self) -> str:
+        return time.strftime("%H:%M", time.localtime(self.quando))
+
+
 def _norma(t: str) -> str:
     t = unicodedata.normalize("NFD", t.lower()).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]+", " ", t).strip()
@@ -42,6 +58,8 @@ def _norma(t: str) -> str:
 class WhatsApp:
     def __init__(self, script: Path) -> None:
         self._script = script
+        self._envios: list[Envio] = []      # só na memória
+        self._um_por_vez = asyncio.Lock()
 
     async def _rodar(self, *argumentos: str, entrada: str | None = None, limite_s: float = 75) -> str:
         saida = await rodar([sys.executable, str(self._script), *argumentos], entrada=entrada, limite_s=limite_s)
@@ -54,7 +72,7 @@ class WhatsApp:
 
     async def _achar(self, pedido: str) -> Contato:
         """Nunca adivinha: na dúvida, devolve as opções para a pessoa escolher."""
-        alvo = _norma(re.sub(r"^\s*(?:o|a|pro|pra|para)\s+", "", pedido, flags=re.I))
+        alvo = _norma(re.sub(r"^\s*(?:(?:o|a|pro|pra|para|minha|meu)\s+)+", "", pedido, flags=re.I))
         if not alvo:
             raise ErroDeFerramenta("Falta dizer de quem. Pergunte o nome do contato.")
         salvos = []
@@ -107,20 +125,45 @@ class WhatsApp:
         mensagem = texto(args, "mensagem", 4000).strip()
         if not mensagem:
             raise ErroDeFerramenta("A mensagem está vazia.")
-        contato = await self._achar(texto(args, "contato", 100))
+        pedido_em = time.time()         # antes da fila: mostra quem foi pedido junto com um envio que já corria
+        async with self._um_por_vez:
+            return await self._enviar(await self._achar(texto(args, "contato", 100)), mensagem, pedido_em, ctx)
+
+    def _conferir_repetida(self, contato: Contato, mensagem: str, pedido_em: float) -> Envio | None:
+        """Recusa o que já saiu, sem nem perguntar. Devolve o último envio recente a este contato, se for outro texto."""
+        self._envios = [e for e in self._envios if time.time() - e.quando < REPETIDA_S]
+        recentes = [e for e in self._envios if e.numero == contato.numero]
+        for e in recentes:
+            igual = SequenceMatcher(None, _norma(e.mensagem), _norma(mensagem), autojunk=False).ratio() >= 0.8
+            # Um complemento do pedido ("é o contato tal") vira outro pedido, com outras palavras, enquanto o
+            # primeiro ainda corre.
+            if igual or pedido_em <= e.quando:
+                como = "já foi enviada" if e.certo else "pode já ter sido enviada"
+                raise ErroDeFerramenta(f"Essa mensagem {como} para {contato.descricao} às {e.hora}. Não foi enviada de "
+                                       "novo e não precisa: diga isso à pessoa e não chame esta ferramenta outra vez.",
+                                       externo=True)
+        return recentes[-1] if recentes else None
+
+    async def _enviar(self, contato: Contato, mensagem: str, pedido_em: float, ctx: Contexto) -> Resultado:
+        anterior = self._conferir_repetida(contato, mensagem, pedido_em)
+        aviso = f"Atenção: você já enviou outra mensagem a este contato às {anterior.hora}.\n\n" if anterior else ""
         # Sempre pergunta, e só depois de saber o número: a pessoa confirma o destinatário de verdade.
         aceito = await ctx.confirmar(PedidoConfirmacao(
             Risco.SEMPRE, f"Enviar no WhatsApp para {visivel(contato.nome)[:40]}",
-            f"Para: {contato.descricao}\n\n{visivel(mensagem, linhas=True)}"))
+            f"{aviso}Para: {contato.descricao}\n\n{visivel(mensagem, linhas=True)}"))
         if not aceito:
-            raise ErroDeFerramenta("A pessoa não autorizou. Nada foi enviado.")
+            raise ErroDeFerramenta("A pessoa não autorizou. Nada foi enviado. Não peça de novo.")
+        envio = Envio(contato.numero, mensagem, time.time())
+        self._envios.append(envio)      # antes de enviar: se for cortado no meio, conta como enviada
         saida = await rodar([sys.executable, str(self._script), "enviar", contato.numero, "-"], entrada=mensagem,
                             limite_s=160)
         if saida.estourou or "SEM RESPOSTA" in saida.texto:
             raise ErroDeFerramenta("O WhatsApp não confirmou: a mensagem PODE ter sido enviada. Não envie de novo; "
                                    "diga à pessoa para conferir no celular.")
         if "ENVIADA para" not in saida.texto or "NÃO ENVIADA" in saida.texto:
+            self._envios.remove(envio)
             raise ErroDeFerramenta("A mensagem não foi enviada. Não tente de novo sozinho.")
+        envio.certo = True
         entrega = re.search(r"^entrega: (.+)$", saida.texto, re.M)
         return Resultado(f"Enviada para {contato.descricao}. Situação: {entrega[1] if entrega else 'sem confirmação'}.",
                          externo=True)
@@ -138,14 +181,15 @@ class WhatsApp:
             Ferramenta(
                 nome="whatsapp_enviar",
                 descricao="Envia uma mensagem de texto pelo WhatsApp da pessoa. O card mostra o destinatário e o texto "
-                          "para ela autorizar. Escreva em primeira pessoa, curto, com o que ela ditou, sem "
-                          "acrescentar promessa, valor ou horário.",
+                          "para ela autorizar. Escreva como se ela falasse direto com o contato: \"pergunta se ela quer "
+                          "café\" vira \"Você quer café?\". Curto, com o que ela ditou, sem acrescentar promessa, "
+                          "valor ou horário.",
                 parametros=objeto({"contato": contato, "mensagem": {"type": "string", "description": "O texto exato"}}),
                 # A confirmação é pedida lá dentro, depois de achar o contato. Nenhum ajuste a dispensa.
                 executar=self.enviar, risco=Risco.REVERSIVEL,
                 descrever=lambda a: ("Enviar no WhatsApp", f"Para: {visivel(str(a.get('contato')))}\n\n"
                                                            f"{visivel(str(a.get('mensagem')), linhas=True)}"),
-                grupo="whatsapp", limite_s=320, privada=True, recurso=lambda a: "whatsapp"),
+                grupo="whatsapp", limite_s=320, privada=True),
         ]
 
 

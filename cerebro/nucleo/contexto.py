@@ -127,5 +127,5 @@ class Conversa:
             if t.pronto:
                 saida += [x for m in t.msgs for x in m.para_modelo()]
             else:   # as chamadas dele ainda não têm resposta: mostra só o pedido
-                saida += [*t.msgs[0].para_modelo(), {"role": "assistant", "content": "(ainda estou cuidando disso)"}]
+                saida += [*t.msgs[0].para_modelo(), {"role": "assistant", "content": "(já estou fazendo isso agora, em separado; não é para fazer de novo)"}]
         return saida + [x for m in atual.msgs for x in m.para_modelo()]

@@ -1,5 +1,6 @@
 """WhatsApp com um programa de mentira: nenhuma mensagem sai daqui."""
 
+import asyncio
 import json
 
 import pytest
@@ -67,3 +68,18 @@ async def test_na_duvida_pergunta(mesa):
         with pytest.raises(ErroDeFerramenta, match=erro):
             await w.enviar({"contato": nome, "mensagem": "oi"}, ctx())
     assert not pedidos and not enviado.exists()
+
+
+async def test_nao_envia_duas_vezes(mesa):
+    w, ctx, pedidos, enviado = mesa
+    ana = {"contato": "mana", "mensagem": "Chego às 3 da tarde."}
+    # Pedido e complemento correndo juntos, com palavras diferentes: sai um só.
+    juntos = await asyncio.gather(w.enviar(ana, ctx()), w.enviar({"contato": "Ana Teste", "mensagem": "Oi! Vou às 15h, tá?"}, ctx()),
+                                  return_exceptions=True)
+    assert "Enviada para" in juntos[0].texto and "já foi enviada" in str(juntos[1])
+    assert len(pedidos) == 1 and "3 da tarde" in enviado.read_text()
+    with pytest.raises(ErroDeFerramenta, match="já foi enviada"):       # de novo, depois
+        await w.enviar({**ana, "mensagem": "chego as 3 da tarde"}, ctx())
+    assert len(pedidos) == 1
+    await w.enviar({**ana, "mensagem": "Quer que eu leve pão?"}, ctx())     # outra mensagem passa, com aviso
+    assert "já enviou outra mensagem" in pedidos[-1].detalhe

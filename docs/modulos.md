@@ -113,3 +113,7 @@ Quando não entende uma fala que era com ele, o assistente diz "Não entendi. Po
 | `cerebro/ditado.py` | Reconhecido antes do modelo, em `Cerebro.pedir`. Cada fala é colada na janela em uso (`ferramentas/teclado.py`) e a área de transferência volta como estava. Para com "para de escrever", o botão Parar, o mudo ou 90 s de silêncio. |
 
 Mensagem nova no socket: `{"t":"ditado","ligado":bool}`, nos dois sentidos.
+
+`ferramentas/som.py`: `aparelho_de_som` troca o microfone e a saída padrão do sistema. A escuta e a voz acompanham, a não ser que `[voz] microfone` ou `saida` fixem um aparelho. Apelidos em `[ferramentas.som]`.
+
+`conexoes/whatsapp.py` nunca repete um envio: por 10 minutos, recusa texto parecido para o mesmo contato e qualquer pedido que já estivesse correndo junto com o primeiro.
