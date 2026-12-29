@@ -76,6 +76,7 @@ Rectangle {
     readonly property bool encaixado: barra > 0
     readonly property bool ilha: encaixado && !telaOcupada
     readonly property int cabeca: ilha ? barra : 0
+    readonly property int moldura: ilha ? 8 : 0      // o preto em volta do quadro colorido
     readonly property int larguraIlha: Math.max(620, larguraBarra + 24)
     readonly property int larguraRosto: larguraIlha - 436
     property string aba: "sputnik"          // ou "musica"
@@ -113,8 +114,8 @@ Rectangle {
         if (!ilha)
             return m;
         if (["painel", "confirmar", "musica"].indexOf(vista) >= 0)
-            return [larguraIlha, cabeca + Math.max(vista === "musica" ? 180 : 176, m[1])];
-        return [Math.max(larguraBarra, m[0]), cabeca + m[1]];
+            return [larguraIlha, cabeca + moldura + Math.max(vista === "musica" ? 168 : 176, m[1])];
+        return [Math.max(larguraBarra, m[0]), cabeca + moldura + m[1]];
     }
     readonly property var medida: {
         switch (vista) {
@@ -309,10 +310,20 @@ Rectangle {
         onTriggered: card.tempo += 0.033
     }
 
+    // Onde ficam a cor e as ondas. Solto, o card inteiro; na ilha, um quadro dentro dela: a moldura e o
+    // cabeçalho continuam pretos, como a barra.
+    Item {
+        id: quadro
+        anchors { fill: parent; topMargin: card.cabeca; leftMargin: card.moldura; rightMargin: card.moldura; bottomMargin: card.moldura }
+        readonly property real raio: card.ilha ? Math.max(0, Math.min(18, height / 2)) : card.radius
+        visible: height > 0
+    }
+
     ShaderEffect {
-        anchors.fill: parent
+        anchors.fill: quadro
+        visible: quadro.visible
         property real tempo: card.tempo
-        property real raio: card.radius
+        property real raio: quadro.raio
         property size tamanho: Qt.size(width, height)
         // mais presente quando ele ouve ou pensa, mais discreto atrás de texto
         property real forca: ["ouvindo", "pensando"].indexOf(card.vista) >= 0 ? 0.6 : card.compacta ? 0.45 : 0.2
@@ -331,11 +342,10 @@ Rectangle {
             value: card.vista === "musica" ? musica.cor : card.corIlha
             restoreMode: Binding.RestoreNone
         }
-        anchors.fill: parent
-        bottomLeftRadius: card.radius
-        bottomRightRadius: card.radius
+        anchors.fill: quadro
+        radius: quadro.raio
         opacity: card.ilha && !card.naBarra ? 1 : 0
-        visible: opacity > 0
+        visible: opacity > 0 && quadro.visible
         Behavior on opacity { NumberAnimation { duration: 250 } }
         gradient: Gradient {
             orientation: Gradient.Horizontal
@@ -490,7 +500,7 @@ Rectangle {
         anchors.fill: undefined
         y: card.cabeca
         width: card.larguraIlha
-        height: 180
+        height: 168
         Musica {
             id: musica
             anchors.fill: parent
@@ -742,7 +752,7 @@ Rectangle {
         x: card.ilha ? card.larguraRosto : 0
         y: card.cabeca
         width: 420
-        height: card.height - card.cabeca
+        height: card.height - card.cabeca - card.moldura
 
         Item {
             id: topo
@@ -1078,7 +1088,7 @@ Rectangle {
         x: card.ilha ? card.larguraRosto : 0
         y: card.cabeca
         width: 420
-        height: card.height - card.cabeca
+        height: card.height - card.cabeca - card.moldura
         focus: ativa
         Keys.onEscapePressed: card.escapar()
 
@@ -1164,7 +1174,7 @@ Rectangle {
     // Em estados expandidos as tarefas continuam à vista, menores.
     Bolinhas {
         x: parent.width - width - 18
-        y: card.vista === "erro" ? parent.height - height - 5 : card.cabeca + 8
+        y: card.vista === "erro" ? parent.height - card.moldura - height - 5 : card.cabeca + 8
         tamanho: 12
         spacing: 4
         visible: ["ouvindo", "erro", "confirmar"].indexOf(card.vista) >= 0

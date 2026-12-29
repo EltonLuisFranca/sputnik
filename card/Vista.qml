@@ -7,6 +7,7 @@ Item {
     property bool reduzir: false
     anchors.fill: parent
     anchors.topMargin: parent ? parent.cabeca : 0     // na ilha, a primeira faixa é o cabeçalho
+    anchors.bottomMargin: parent ? parent.moldura : 0
     opacity: 0
     visible: opacity > 0
     enabled: ativa
