@@ -9,6 +9,8 @@ mkdir -p "$destino"
 # shellcheck disable=SC2046
 cc -O2 -Wall -Wextra -shared -fPIC $(pkg-config --cflags gtk+-3.0 gio-unix-2.0) -o "$destino/.nova" "$aqui/barra-mouse/sensor.c" \
     $(pkg-config --libs gtk+-3.0) -lm
-# Troca de nome: uma barra aberta continua com a biblioteca antiga em vez de cair.
+# Troca de nome: uma barra aberta continua com a biblioteca antiga em vez de cair. Recarregar a barra (SIGUSR2)
+# não basta para ela pegar a nova: é preciso fechar e abrir.
 mv -f "$destino/.nova" "$destino/libsputnikbarra.so"
 echo "Pronto: $destino/libsputnikbarra.so"
+pgrep -x waybar >/dev/null && echo "Feche e abra a Waybar para ela usar a versão nova." || true
