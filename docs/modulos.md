@@ -34,7 +34,8 @@ A confirmação chega antes do `estado` "confirmar". Quem aplica a prioridade do
 
 Pedido do usuário em 28/12/2026: o modelo local é o assistente. Quando a tarefa é complexa, ele a detalha e entrega ao Claude Code instalado na máquina.
 
-- `abrir_claude(projeto, tarefa, tela)` é o caminho normal desde 29/12/2026, a pedido do usuário: abre o Claude Code num terminal, na pasta do projeto, já com o pedido. É o Claude da pessoa, com as configurações e permissões dela, e ela acompanha por lá. O card confirma uma vez o projeto e o texto; sem pedido, só abre. O texto passa por um arquivo em `$XDG_RUNTIME_DIR`, apagado ao ser lido. O Sputnik não fica sabendo quando termina.
+- `abrir_claude(projeto, tarefa, tela)` é o caminho normal desde 29/12/2026, a pedido do usuário: abre o Claude Code num terminal, na pasta do projeto, já com o pedido. É o Claude da pessoa, com as configurações e permissões dela, e ela acompanha por lá. O card confirma uma vez o projeto e o texto; sem pedido, só abre. O texto passa por um arquivo em `$XDG_RUNTIME_DIR`, apagado ao ser lido. 
+- O fim é avisado por ganchos do próprio Claude Code (`cerebro/conexoes/claude_avisos.py`), passados por `--settings` só naquela execução. O primeiro fim é sempre contado, em voz alta se o pedido foi por voz; os seguintes, só se o terminal não estiver na frente. Quando ele para pedindo autorização, o aviso é silencioso.
 - `cerebro/ferramentas/projetos.py` acha o projeto pelo nome falado: procura pastas de projeto até três níveis abaixo da pessoal e compara pelo som, porque a transcrição escreve nome próprio de ouvido. Empate vira pergunta. Também vale para `abrir`, `investigar` e `chamar_claude`.
 - Os itens abaixo são do segundo plano, sem terminal: `chamar_claude(tarefa, pasta, continuar)`, grupo `claude`, demorada, sempre em tarefa de fundo.
 - Usa a internet e a conta do usuário no Claude. Antes de enviar, o card mostra o **texto inteiro** que vai e a pasta. Risco `muda`, então pode ser liberada pelo usuário, menos com conteúdo externo no contexto.
@@ -154,3 +155,7 @@ Se todas as últimas chamadas falham e a resposta do modelo não conta isso, `de
 - Anunciar "vou olhar" e parar não vale como resposta: o laço manda continuar, até duas vezes.
 - "Para", "cancela" ou "deixa pra lá" no meio do trabalho interrompe.
 - Com um modelo de 8B, a conclusão ainda pode sair errada, principalmente ao procurar algo em código.
+
+## "O que você consegue fazer?"
+
+`cerebro/capacidades.py` responde sem o modelo, que de memória inventava. A resposta sai das ferramentas ligadas naquele momento: ao criar uma ferramenta nova, acrescente uma linha na lista.

@@ -15,6 +15,8 @@ from typing import Any
 
 from cerebro import config as cfg
 from cerebro.anotacoes import Anotacoes
+from cerebro.capacidades import contar, perguntou
+from cerebro.capacidades import ferramenta as o_que_eu_faco
 from cerebro.contratos import ErroDeFerramenta, Ferramenta, Voz
 from cerebro.ditado import Ditado, quer_ditar
 from cerebro.ferramentas.copiados import Copiados
@@ -29,7 +31,7 @@ from cerebro.nucleo.placa import Placa
 from cerebro.nucleo.politica import Confirmacoes, Executor
 from cerebro.nucleo.resposta import Saida
 from cerebro.nucleo.servidor import Cliente, Servidor
-from cerebro.nucleo.tarefas import Gerente, gravar_privado
+from cerebro.nucleo.tarefas import Gerente, Tarefa, gravar_privado
 from cerebro.nucleo.vigia import Vigia
 from cerebro.precos import Precos
 from cerebro.relogio import Relogios
@@ -140,12 +142,16 @@ class Cerebro:
         if self._ferramentas is None:
             self._ferramentas = await self._juntar_ferramentas()
         self._ferramentas = [*self._ferramentas, *self.relogios.ferramentas()]
+        self._ferramentas.append(o_que_eu_faco(self._ferramentas))
         # Tarefa de fundo grava o resultado em disco: conversa de outras pessoas fica fora dela.
         self.gerente.oferecer([f for f in self._ferramentas if not f.privada])
         self.maestro.oferecer(self._ferramentas)
         self._servico(self.saida.falar())
         self._servico(self.maestro.contar_novidades())
         await self.relogios.iniciar()
+        if self._conexoes:
+            self._conexoes.avisos.por_voz = lambda: self._por_voz
+            self._servico(self._conexoes.avisos.vigiar(self._claude_terminou, self._claude_espera))
         if self.vigia:
             self._servico(self.vigia.vigiar())
             self._servico(self._ollama.vigiar_placa())
@@ -185,6 +191,15 @@ class Cerebro:
         ajustes = {**self.config, **self.config.get("ferramentas", {})}
         provedor = PROVEDORES[ajustes.get("provedor", "searxng")](ajustes)
         return [a.url for a in (await provedor.buscar(consulta, 12, False)).achados]
+
+    def _claude_terminou(self, p: Any, resposta: str) -> None:
+        """Um Claude aberto no terminal terminou. Foi pedido, então conta em voz alta se o pedido foi por voz."""
+        self.maestro.avisar(Tarefa(p.id, f"Claude Code em {p.projeto}: {p.tarefa[:120]}", externo=True, por_voz=p.por_voz,
+                                   situacao="pronta", resultado=resposta or "Terminou sem escrever resposta.", direta=True))
+        self._fazer(self._notificar(f"O Claude Code terminou em {p.projeto}."))
+
+    def _claude_espera(self, p: Any) -> None:
+        self._avisar_calado(f"O Claude Code em {p.projeto} está esperando você autorizar algo no terminal.")
 
     def _avisar_calado(self, frase: str) -> None:
         """Aviso que ninguém pediu naquela hora: aparece, mas nunca fala. Pode ter gente dormindo."""
@@ -436,6 +451,13 @@ class Cerebro:
         self.estados.mudar(respondendo=False, ouvindo=False)
         if self.saida.dizendo or self._falando:
             self._fazer(self.saida.calar())
+        if direto and perguntou(texto):
+            dito, lista = contar(self._ferramentas or (), sem_card=self.tela_cheia.ligada)
+            r = self.saida.nova(por_voz)
+            r.acrescentar(dito)
+            r.so_no_card(lista)
+            r.terminar()
+            return
         self.maestro.pedir(texto, por_voz=por_voz)
 
     async def _parar_pedidos(self, por_voz: bool) -> None:

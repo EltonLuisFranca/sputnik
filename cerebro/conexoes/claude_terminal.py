@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from cerebro.conexoes.claude_avisos import Avisos
 from cerebro.contratos import Contexto, ErroDeFerramenta, Ferramenta, Resultado, Risco
 from cerebro.ferramentas.acoes import _do_programa, _janela_nova, _lancar
 from cerebro.ferramentas.janelas import abertas, achar_tela, focar, mover
@@ -21,7 +22,7 @@ from cerebro.ferramentas.projetos import achar_projeto
 
 # O texto chega por um arquivo só da pessoa, apagado ao ser lido: não aparece na lista de processos nem depende
 # de aspas, e o shell dela pode ser qualquer um.
-_LER = 'texto=$(cat "$1"); rm -f "$1"; exec "$2" "$texto"'
+_LER = 'texto=$(cat "$1"); rm -f "$1"; c=$2; shift 2; exec "$c" "$@" "$texto"'
 
 
 def _e_o_claude(dito: str) -> bool:
@@ -60,7 +61,7 @@ def _guardar(texto: str) -> Path:
     return arquivo
 
 
-def ferramenta(executavel: Any, validar: Any, telas: dict[str, Any]) -> Ferramenta:
+def ferramenta(executavel: Any, validar: Any, telas: dict[str, Any], avisos: Avisos) -> Ferramenta:
     """`executavel()` dá o caminho do claude; `validar(pasta)` recusa as que guardam segredos."""
 
     async def abrir(args: dict[str, Any], ctx: Contexto) -> Resultado:
@@ -68,7 +69,8 @@ def ferramenta(executavel: Any, validar: Any, telas: dict[str, Any]) -> Ferramen
         tela = await achar_tela(str(args["tela"]), telas) if str(args.get("tela") or "").strip() else None
         shell = pwd.getpwuid(os.getuid()).pw_shell or "/bin/bash"
         claude, arquivo = executavel(), _guardar(texto) if texto else None
-        comando = shlex.join(["sh", "-c", _LER, "sh", str(arquivo), claude]) if arquivo else shlex.quote(claude)
+        pedido = avisos.novo(pasta.name if pasta else "pasta pessoal", texto) if texto else None
+        comando = shlex.join(["sh", "-c", _LER, "sh", str(arquivo), claude, "--settings", avisos.ajustes(pedido)]) if arquivo else shlex.quote(claude)
         programa = Programa("claude", "Claude Code", (shell, "-ic", f"{comando}; exec {shlex.quote(shell)} -i"), True,
                             frozenset({"claude"}), frozenset())
         ctx.informar("Abrindo o Claude Code", None)
@@ -83,11 +85,14 @@ def ferramenta(executavel: Any, validar: Any, telas: dict[str, Any]) -> Ferramen
             if tela:
                 await mover(janela, tela)
             await focar(janela)
+            if pedido:
+                pedido.janela = janela.endereco
+                avisos.guardar(pedido)
         onde = f"no projeto {pasta.name}" if pasta else "na pasta pessoal, porque não foi dito um projeto"
         if not texto:
             return Resultado(f"Abri o Claude Code num terminal, {onde}, sem pedido nenhum.")
         return Resultado(f"Abri o Claude Code num terminal, {onde}, e entreguei o pedido. Ele vai trabalhar lá; ainda não "
-                         "terminou nada. O andamento e as autorizações aparecem no terminal.")
+                         "terminou nada. As autorizações aparecem no terminal, e você avisa quando ele terminar.")
 
     def descrever(args: dict[str, Any]) -> tuple[str, str]:
         pasta, texto = _pasta(args, validar), _tarefa(args)

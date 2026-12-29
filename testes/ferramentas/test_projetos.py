@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from cerebro.conexoes.claude_avisos import Avisos
 from cerebro.conexoes.claude_code import validar_pasta
 from cerebro.conexoes.claude_terminal import ferramenta
 from cerebro.contratos import ErroDeFerramenta, Risco
@@ -36,7 +37,7 @@ async def test_abre_o_claude_com_o_pedido(casa, bancada, falsos, monkeypatch, tm
     for nome in ("systemd-run", "kitty"):
         falsos.criar(nome)
     falsos.criar("hyprctl", "exit 1")
-    f = ferramenta(lambda: "/bin/claude", validar_pasta, {})
+    f = ferramenta(lambda: "/bin/claude", validar_pasta, {}, Avisos())
     pedido = {"projeto": "Sunido", "tarefa": "conserta o login; \"$HOME\" 'x'"}
     assert f.risco(pedido) == Risco.MUDA and f.risco({"projeto": "", "tarefa": ""}) == Risco.REVERSIVEL
     assert "Mesa/Zunido" in f.descrever(pedido)[1] and pedido["tarefa"] in f.descrever(pedido)[1]
@@ -44,7 +45,7 @@ async def test_abre_o_claude_com_o_pedido(casa, bancada, falsos, monkeypatch, tm
     assert "projeto Zunido" in r.texto
     chamada = falsos.chamadas[-1] if falsos.chamadas[-1].startswith("systemd-run") else " ".join(falsos.chamadas)
     assert f"--working-directory={casa / 'Mesa/Zunido'}" in chamada and "conserta" not in chamada
-    [arquivo] = (tmp_path / "run/sputnik").iterdir()
+    [arquivo] = (tmp_path / "run/sputnik").glob("pedido-*")
     assert arquivo.read_text() == pedido["tarefa"] and arquivo.stat().st_mode & 0o777 == 0o600
     assert "pasta pessoal" in f.descrever({"projeto": "Cloud Code", "tarefa": "/x"})[0]
     assert f.descrever({"projeto": "", "tarefa": "/x"})[1].endswith("Tarefa: /x")

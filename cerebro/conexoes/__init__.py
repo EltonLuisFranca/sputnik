@@ -30,6 +30,7 @@ from typing import Any
 
 from cerebro.conexoes import claude_terminal
 from cerebro.conexoes.acoes import Acoes, risco_da_acao
+from cerebro.conexoes.claude_avisos import Avisos
 from cerebro.conexoes.claude_code import ClaudeCode, validar_pasta
 from cerebro.conexoes.cofre import NOME_VALIDO
 from cerebro.conexoes.erros import ErroDoServidor
@@ -47,6 +48,7 @@ class Conexoes:
         claude = config.get("claude") or {}
         self._claude = ClaudeCode(claude) if claude.get("ativo", True) else None
         self._telas = (config.get("ferramentas") or {}).get("telas") or {}
+        self.avisos = Avisos()
         self._servidores: dict[str, ServidorMCP] = {}
         for nome, secao in (config.get("mcp") or {}).items():
             if not isinstance(secao, dict) or not secao.get("url") or not NOME_VALIDO.fullmatch(nome):
@@ -114,7 +116,7 @@ class Conexoes:
             raise ErroDeFerramenta(f"{servidor} respondeu num formato que não conheço.") from None
 
     def ferramentas(self) -> list[Ferramenta]:
-        claude = [claude_terminal.ferramenta(self._claude.executavel, validar_pasta, self._telas), self._claude.ferramenta()] if self._claude else []
+        claude = [claude_terminal.ferramenta(self._claude.executavel, validar_pasta, self._telas, self.avisos), self._claude.ferramenta()] if self._claude else []
         whatsapp = self._whatsapp.ferramentas() if self._whatsapp else []
         return claude + self._acoes.ferramentas() + whatsapp
 
