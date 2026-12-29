@@ -1,0 +1,18 @@
+#!/bin/bash
+# Compila o desenho de partículas do modo tela cheia. Não instala nada no sistema: deixa uma biblioteca
+# em ~/.local/share/sputnik/qml. Precisa de cmake, compilador C++ e Qt 6. Sem ela, só esse modo não abre.
+set -euo pipefail
+aqui=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+fonte="$(dirname -- "$aqui")/card/particulas"
+destino="${XDG_DATA_HOME:-$HOME/.local/share}/sputnik/qml/Sputnik/Particulas"
+for p in cmake c++; do command -v "$p" >/dev/null || { echo "Falta o programa '$p'." >&2; exit 1; }; done
+obra=$(mktemp -d)
+trap 'rm -rf "$obra"' EXIT
+cmake -S "$fonte" -B "$obra" -DCMAKE_BUILD_TYPE=Release >/dev/null
+cmake --build "$obra" >/dev/null
+mkdir -p "$destino"
+# Arquivo novo e troca de nome: um card aberto continua com a biblioteca antiga em vez de cair.
+install -m 644 "$fonte/qmldir" "$destino/qmldir"
+install -m 755 "$obra/libsputnikparticulas.so" "$destino/.nova"
+mv -f "$destino/.nova" "$destino/libsputnikparticulas.so"
+echo "Pronto: $destino"

@@ -66,6 +66,13 @@ ShellRoot {
         return null;
     }
 
+    function telaChamada(nome) {
+        for (const t of Quickshell.screens)
+            if (t.name === nome)
+                return t;
+        return raiz.tela;
+    }
+
     function proximoMonitor() {
         const lista = Quickshell.screens;
         if (lista.length < 2)
@@ -88,7 +95,7 @@ ShellRoot {
     }
 
     Modelo { id: dados }
-    Mouse { id: mouse; ativo: card.vista === "repouso" && dados.ligado }
+    Mouse { id: mouse; ativo: (card.vista === "repouso" && dados.ligado) || dados.telaCheia }
 
     // ── cérebro ──
     // Se um dos dois cair, o card tenta de novo sozinho e pede tudo do zero ao voltar.
@@ -145,18 +152,31 @@ ShellRoot {
             config.fundo = nome;
             arquivoConfig.writeAdapter();
         }
+        function telacheia(ligado: bool, tela: string): void { dados.enviar({ t: "tela_cheia", ligado: ligado, tela: tela }); }
         function situacao(): string {
             return JSON.stringify({ vista: card.vista, estado: dados.estado, mudo: dados.mudo, ligado: dados.ligado,
-                monitor: raiz.tela ? raiz.tela.name : "", x: Math.round(card.x), y: Math.round(card.y),
+                monitor: raiz.tela ? raiz.tela.name : "", telaCheia: grande.situacao, x: Math.round(card.x), y: Math.round(card.y),
                 l: Math.round(card.width), a: Math.round(card.height), teclado: card.comTeclado });
         }
+    }
+
+    TelaCheia {
+        id: grande
+        modelo: dados
+        tela: raiz.telaChamada(dados.telaCheiaEm)
+        destaque: config.corDestaque
+        reduzir: raiz.reduzir
+        ponteiro: Qt.point(mouse.x, mouse.y)
+        // Quem abre por último fica por cima: o card, com as confirmações, volta para a frente.
+        onAbriu: if (tela === raiz.tela) { janela.recolocar = true; Qt.callLater(() => janela.recolocar = false); }
     }
 
     PanelWindow {
         id: janela
 
+        property bool recolocar: false
         screen: raiz.tela
-        visible: raiz.tela !== null
+        visible: raiz.tela !== null && !recolocar
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         anchors { top: true; bottom: true; left: true; right: true }

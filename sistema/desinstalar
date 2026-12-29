@@ -61,7 +61,7 @@ fi
 
 titulo "Programa"
 if [ -L "$comando" ] && [ "$(readlink "$comando")" = "$programa/sistema/sputnik" ]; then faz rm -f "$comando"; fi
-faz rm -rf "$programa" "$programa.novo" "$programa.velho" "$dados/ambiente"
+faz rm -rf "$programa" "$programa.novo" "$programa.velho" "$dados/ambiente" "$dados/qml"
 
 titulo "Seus dados"
 if [ -d "$dados/modelos" ] && pergunta "   Apagar os modelos de voz ($(du -sh "$dados/modelos" | cut -f1))?" n; then

@@ -1,0 +1,3 @@
+module Sputnik.Particulas
+plugin sputnikparticulas
+classname SputnikParticulas

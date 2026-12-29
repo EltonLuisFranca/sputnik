@@ -73,6 +73,10 @@ elif pergunta "   Baixar os modelos de voz que faltarem (algumas centenas de MB)
     faz "$dados/ambiente/bin/python" -m cerebro.voz.baixar || diz "   Falhou. A conversa por texto funciona; repita depois."
 fi
 
+if [ -x "$aqui/compilar-particulas" ] && command -v cmake >/dev/null && command -v c++ >/dev/null; then
+    faz "$aqui/compilar-particulas" || diz "   As partículas não compilaram: o modo tela cheia fica sem a figura."
+fi
+
 titulo "4. Serviços e comando"
 for s in "${servicos[@]}"; do faz install -m 644 "$aqui/$s" "$unidades/$s"; done
 if [ -e "$comando" ] && [ ! -L "$comando" ]; then

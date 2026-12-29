@@ -8,6 +8,8 @@ Scope {
     property string estado: "repouso"
     property bool mudo: false
     property bool ditando: false        // o que a pessoa fala está sendo escrito no programa em uso
+    property bool telaCheia: false
+    property string telaCheiaEm: ""     // monitor; vazio: o do card
     property bool janela: false         // dá para falar sem chamar
     property var bandas: []
     property bool voz: false
@@ -67,6 +69,10 @@ Scope {
         case "ditado":
             ditando = !!msg.ligado;
             parcial = "";
+            break;
+        case "tela_cheia":
+            telaCheiaEm = String(msg.tela || "");
+            telaCheia = !!msg.ligado;
             break;
         case "volume":
             volume = { de: limitar(msg.de), para: limitar(msg.para), mudo: !!msg.mudo };

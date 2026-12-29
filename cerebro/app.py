@@ -32,6 +32,7 @@ from cerebro.nucleo.vigia import Vigia
 from cerebro.precos import Precos
 from cerebro.relogio import Relogios
 from cerebro.rotina import Rotina
+from cerebro.tela_cheia import TelaCheia, entender
 
 log = logging.getLogger("sputnik.app")
 
@@ -86,11 +87,12 @@ class Cerebro:
         self.confirmacoes = Confirmacoes(enviar, self._confirmando)
         self.executor = Executor(self.confirmacoes, modo_root=modo_root, liberadas=config["seguranca"]["liberadas"],
                                  corte=config["tarefas"]["corte_resultado"], mostrar=enviar)
+        folga = config["modelo"]["folga_da_placa_mb"]
+        placa = Placa(folga) if folga else None
         self._ollama: Ollama | None = None
         self.vigia: Vigia | None = None
         if modelo is None:
-            folga = config["modelo"]["folga_da_placa_mb"]
-            self._ollama = Ollama(config["modelo"], placa=Placa(folga) if folga else None)
+            self._ollama = Ollama(config["modelo"], placa=placa)
             modelo = self.vigia = Vigia(self._ollama, ao_cair=lambda m: self.errar(m, "Tentar de novo"),
                                         ao_voltar=self._modelo_voltou)
         self.saida = Saida(enviar, frases_faladas=config["conversa"]["frases_faladas"], ao_mudar=self._saida_mudou)
@@ -103,6 +105,8 @@ class Cerebro:
         self.ditado = Ditado()
         self.copiados = Copiados()
         self.precos: Precos | None = None
+        self.tela_cheia = TelaCheia(config.get("tela_cheia") or {}, (config.get("ferramentas") or {}).get("telas") or {},
+                                    enviar, placa.apertada if placa else lambda: False)
         self._ferramentas = ferramentas
         self._conexoes: Any = None
         self.voz = voz
@@ -154,7 +158,7 @@ class Cerebro:
         self.precos = Precos(self._pasta_estado / "precos.json", avisar=self._avisar_calado, buscar=self._buscar_lojas,
                              copiado=self.copiados.ultimo_endereco)
         await self.precos.iniciar()
-        todas += self.copiados.ferramentas() + self.precos.ferramentas()
+        todas += self.copiados.ferramentas() + self.precos.ferramentas() + self.tela_cheia.ferramentas()
         if self._conexoes:
             todas += Rotina(c, self._conexoes.ler, self.precos.novidades).ferramentas()
             if (c.get("anotacoes") or {}).get("servidor"):
@@ -265,6 +269,8 @@ class Cerebro:
                 self._fazer(self.ouvir_agora())
             case "ditado":
                 self._fazer(self.comecar_ditado() if ligado else self.parar_ditado())
+            case "tela_cheia":
+                self._fazer(self._em_tela_cheia("abrir" if ligado else "fechar", str(msg.get("tela") or "")))
             case "mudo":
                 self._mudo_depois = False
                 self._fazer(self.mudar_mudo(ligado))
@@ -317,7 +323,7 @@ class Cerebro:
         if self.confirmacoes.pendente:
             mensagens.append(self.confirmacoes.pendente)
         mensagens += [{"t": "fala", "ligado": self._falando}, {"t": "ditado", "ligado": self.ditado.ligado},
-                      self.estados.mensagem()]
+                      self.tela_cheia.mensagem(), self.estados.mensagem()]
         if self._parcial:
             mensagens.append({"t": "parcial", "texto": self._parcial})
         for m in mensagens:
@@ -369,7 +375,23 @@ class Cerebro:
             await self.parar_ditado()
             self.errar(str(e))
 
-    def pedir(self, texto: str, *, por_voz: bool) -> None:
+    async def _em_tela_cheia(self, acao: str, tela: str, senao: Callable[[], None] | None = None) -> None:
+        try:
+            await self.tela_cheia.fazer(acao, tela)
+        except ErroDeFerramenta as e:
+            if senao:
+                senao()
+            else:
+                self.errar(str(e))
+
+    def pedir(self, texto: str, *, por_voz: bool, direto: bool = True) -> None:
+        """`direto`: comandos claros são atendidos na hora, sem passar pelo modelo."""
+        if direto and (certo := entender(texto, self.tela_cheia.ligada)):
+            self._parou_de_ouvir()
+            # "Vai para…" pode ser outra coisa: se não for uma tela, segue como pedido comum.
+            outro = (lambda: self.pedir(texto, por_voz=por_voz, direto=False)) if certo[0] == "mover" else None
+            self._fazer(self._em_tela_cheia(*certo, outro))
+            return
         if self.voz and quer_ditar(texto):
             self._parou_de_ouvir()
             self._fazer(self.comecar_ditado())

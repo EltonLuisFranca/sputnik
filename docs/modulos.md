@@ -121,3 +121,15 @@ Mensagem nova no socket: `{"t":"ditado","ligado":bool}`, nos dois sentidos.
 `cerebro/anotacoes.py`: `anotacoes` anota, consulta e apaga numa nota só dele, num servidor MCP (`[anotacoes]`), criada na primeira anotação. Recusa senhas; apagar sempre pede confirmação.
 
 Se todas as últimas chamadas falham e a resposta do modelo não conta isso, `desmentido` (`nucleo/contexto.py`) acrescenta a correção.
+
+## Modo tela cheia
+
+"Usar o modo fullscreen" (ou "modo tela cheia") abre a figura de partículas num monitor inteiro; "sai do modo fullscreen" fecha; "vai para a outra tela" muda de monitor. Frases claras são atendidas antes do modelo (`cerebro/tela_cheia.py`); o resto chega pela ferramenta `tela_cheia`. "Coloca o vídeo em tela cheia" não é com ele.
+
+- Mensagem: `{"t": "tela_cheia", "ligado": bool, "tela": "nome do monitor ou vazio"}`, nos dois sentidos. O cérebro guarda a situação e a manda no `sincronizar`.
+- `[tela_cheia] tela` em `config.toml` escolhe onde abre; vazio, na tela do card.
+- `card/TelaCheia.qml` é a janela e os textos; `card/Cena.qml` traduz o estado em luz e gesto; `card/particulas/` tem o item nativo (`pontos.cpp`) e os sombreadores. O mar passa só por trás da figura.
+- O item nativo é compilado por `sistema/compilar-particulas` e achado por `QML_IMPORT_PATH`. Sem ele, só este modo fica sem a figura.
+- Depois de mexer num sombreador: `/usr/lib/qt6/bin/qsb --glsl "120,150,300 es,330" -o X.qsb X`.
+- Para ver sem abrir janela nem usar a placa de vídeo: `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi LIBGL_ALWAYS_SOFTWARE=1` e `grabToImage`.
+- Não abre se a memória de vídeo estiver no fim. Fechado, a cena é destruída.
