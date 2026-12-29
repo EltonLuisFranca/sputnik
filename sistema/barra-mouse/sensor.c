@@ -1,6 +1,7 @@
 // Módulo CFFI da Waybar, sem nada próprio à vista. Faz o que os módulos "custom" dela não fazem:
 // avisa quando o mouse para em cima de outros módulos e desenha a onda da voz no lugar do texto do
-// "custom/sputnik" enquanto há voz, na cor que o CSS da barra dá a ele. Compile com sistema/compilar-barra.
+// "custom/sputnik" enquanto há voz, na cor que o CSS da barra dá a ele. No "custom/media", troca o ícone por
+// barrinhas que dançam enquanto ele tem a classe "playing". Compile com sistema/compilar-barra.
 //
 //   "cffi/sputnik": {
 //     "module_path": "<casa>/.local/share/sputnik/barra/libsputnikbarra.so",
@@ -32,9 +33,10 @@ typedef struct {
 } wbcffi_config_entry;
 const size_t wbcffi_version = 1;
 
-enum { MAXIMO = 8, ESPERA_MS = 130, PROCURAR_MS = 400, TENTATIVAS = 25 };
+enum { MAXIMO = 8, ESPERA_MS = 130, PROCURAR_MS = 400, TENTATIVAS = 25, COMPASSO_MS = 40 };
 enum { BANDAS = 64, LADO = 24, LIGAR_S = 3, LINHA_MAXIMA = 1 << 22 };
 static const char ONDE[] = "custom-sputnik";        // o módulo onde a onda aparece
+static const char MUSICA[] = "custom-media";        // e o das barrinhas da música
 static const double BARRA = 2, VAO = 2;             // largura de cada barrinha e o espaço entre elas
 
 typedef struct {
@@ -54,6 +56,9 @@ typedef struct {
     gboolean escutando, voz;        // o estado mostra onda; há voz agora
     int quantas;
     double bandas[BANDAS], niveis[LADO];
+
+    GtkWidget *musica;              // o rótulo do módulo de música; fica NULL sozinho
+    guint compasso;                 // roda só com ela tocando
 } Sensor;
 
 typedef struct {
@@ -189,6 +194,56 @@ static void animar(Sensor *s) {
     gtk_widget_queue_draw(s->texto);
 }
 
+// ── a música ──
+
+// Três barras do tamanho das do ícone, que parecem ganhar vida. Não ouvem o som: é só um desenho.
+static gboolean desenhar_musica(GtkWidget *w, cairo_t *cr, gpointer dados) {
+    Sensor *s = dados;
+    if (!s->compasso)
+        return FALSE;       // o ícone da Waybar
+    static const double RITMO[3][2] = {{5.3, 2.1}, {6.7, 3.4}, {4.6, 2.9}};
+    double l = gtk_widget_get_allocated_width(w), a = gtk_widget_get_allocated_height(w), t = g_get_monotonic_time() / 1e6;
+    GtkStyleContext *estilo = gtk_widget_get_style_context(w);
+    GdkRGBA cor;
+    gtk_render_background(estilo, cr, 0, 0, l, a);
+    gtk_style_context_get_color(estilo, gtk_style_context_get_state(estilo), &cor);
+    gdk_cairo_set_source_rgba(cr, &cor);
+    double x = floor(l / 2 - 4.5), chao = floor(a / 2 + 5);
+    for (int i = 0; i < 3; i++) {
+        double v = 0.58 + 0.27 * sin(t * RITMO[i][0] + i * 2) + 0.15 * sin(t * RITMO[i][1] * 3.7 + i), alto = MAX(2, v * 12);
+        cairo_rectangle(cr, x + i * 4, chao - alto, 3, alto);
+    }
+    cairo_fill(cr);
+    return TRUE;
+}
+
+static gboolean dancar(gpointer dados) {
+    Sensor *s = dados;
+    if (!s->musica) {
+        s->compasso = 0;
+        return G_SOURCE_REMOVE;
+    }
+    gtk_widget_queue_draw(s->musica);
+    return G_SOURCE_CONTINUE;
+}
+
+// A Waybar troca a classe do módulo quando a música toca ou para.
+static void conferir_musica(GtkWidget *w, gpointer dados) {
+    Sensor *s = dados;
+    gboolean animar = TRUE;
+    g_object_get(gtk_widget_get_settings(w), "gtk-enable-animations", &animar, NULL);
+    gboolean toca = animar && gtk_style_context_has_class(gtk_widget_get_style_context(w), "playing");
+    if (toca == (s->compasso != 0))
+        return;
+    if (toca) {
+        s->compasso = g_timeout_add(COMPASSO_MS, dancar, s);
+    } else {
+        g_source_remove(s->compasso);
+        s->compasso = 0;
+    }
+    gtk_widget_queue_draw(w);
+}
+
 // O valor de uma chave numa linha JSON do cérebro, que escreve sem espaços. Dentro de um texto as aspas
 // viriam com barra, então o que a pessoa disse não se confunde com uma chave.
 static const char *valor(const char *linha, const char *chave) {
@@ -300,6 +355,13 @@ static gboolean procurar(gpointer dados) {
             g_signal_connect(s->texto, "draw", G_CALLBACK(desenhar), s);
             ligar(s);
         }
+        if (!s->musica && GTK_IS_LABEL(b.achado) && strcmp(s->modulos[i], MUSICA) == 0) {
+            s->musica = b.achado;
+            g_object_add_weak_pointer(G_OBJECT(s->musica), (gpointer *)&s->musica);
+            g_signal_connect(s->musica, "draw", G_CALLBACK(desenhar_musica), s);
+            g_signal_connect(s->musica, "style-updated", G_CALLBACK(conferir_musica), s);
+            conferir_musica(s->musica, s);
+        }
         s->caixas[i] = caixa;
         g_object_add_weak_pointer(G_OBJECT(caixa), (gpointer *)&s->caixas[i]);
         gtk_widget_add_events(caixa, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
@@ -351,6 +413,12 @@ void wbcffi_deinit(void *instancia) {
             gtk_widget_remove_tick_callback(s->texto, s->quadro);
         g_signal_handlers_disconnect_by_data(s->texto, s);
         g_object_remove_weak_pointer(G_OBJECT(s->texto), (gpointer *)&s->texto);
+    }
+    if (s->compasso)
+        g_source_remove(s->compasso);
+    if (s->musica) {
+        g_signal_handlers_disconnect_by_data(s->musica, s);
+        g_object_remove_weak_pointer(G_OBJECT(s->musica), (gpointer *)&s->musica);
     }
     if (s->fd >= 0)
         close(s->fd);

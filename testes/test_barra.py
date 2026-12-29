@@ -84,3 +84,22 @@ async def test_ordem_de_quem_manda_e_sai_sempre_chega(tmp_path, comando):
         assert await asyncio.wait_for(p.wait(), 5) == 0
     await s.encerrar()
     assert len(chegaram) == 3
+
+
+def test_musica(modulo):
+    assert modulo.musica("")["class"] == modulo.musica("Stopped|x")["class"] == "stopped"
+    m = modulo.musica("Playing|Tom & Jerry | ao vivo — <b>")
+    assert (m["class"], m["tooltip"]) == ("playing", "Tom &amp; Jerry | ao vivo — &lt;b&gt;")
+    assert modulo.musica("Paused|x — y")["class"] == "paused"
+
+
+def test_musica_encerra_o_playerctl_com_a_barra(tmp_path):
+    falso = tmp_path / "playerctl"
+    falso.write_text("#!/bin/sh\necho $$ > %s/pid\necho 'Playing|a — b'\nexec sleep 60\n" % tmp_path)
+    falso.chmod(0o755)
+    p = subprocess.Popen([str(ARQUIVO), "musica"], stdout=subprocess.PIPE, env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
+    assert [json.loads(p.stdout.readline())["class"] for _ in range(2)] == ["stopped", "playing"]
+    p.stdout.close()
+    assert p.wait(3) == 0
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((tmp_path / "pid").read_text()), 0)

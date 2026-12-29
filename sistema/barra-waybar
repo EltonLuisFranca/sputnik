@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""O Sputnik dentro da Waybar. Dois módulos, que ficam ligados ao cérebro e escrevem uma linha a cada mudança:
+"""O Sputnik dentro da Waybar. Módulos que ficam ligados e escrevem uma linha a cada mudança:
 
   "custom/sputnik": {
     "exec": "~/.local/share/sputnik/programa/sistema/barra-waybar estado", "return-type": "json", "restart-interval": 3,
@@ -9,6 +9,9 @@
   "custom/sputnik-parar": {
     "exec": "~/.local/share/sputnik/programa/sistema/barra-waybar botao", "return-type": "json", "restart-interval": 3,
     "on-click": "~/.local/share/sputnik/programa/sistema/barra-waybar parar"
+  },
+  "custom/media": {
+    "exec": "~/.local/share/sputnik/programa/sistema/barra-waybar musica", "return-type": "json", "restart-interval": 3
   }
 
 Para o card crescer da barra em vez de flutuar, em ~/.config/sputnik/card.json: "barra" (altura em pixels),
@@ -190,6 +193,34 @@ def acompanhar(desenho):
             time.sleep(max(0, QUADRO / 2 - (time.time() - agora)))
 
 
+def musica(linha):
+    """O ícone do Spotify, a partir de "situação|faixa". Tocando, o complemento em C o troca por barrinhas."""
+    situacao, _, faixa = linha.partition("|")
+    classe = {"Playing": "playing", "Paused": "paused"}.get(situacao, "stopped")
+    return {"text": "\U000F0EA2", "class": classe, "tooltip": "Spotify fechado" if classe == "stopped" else html.escape(faixa)}
+
+
+def acompanhar_musica():
+    def escrever(linha):
+        print(json.dumps(musica(linha), ensure_ascii=False), flush=True)
+    escrever("")
+    with subprocess.Popen(["playerctl", "-p", "spotify", "-F", "metadata", "--format", "{{status}}|{{title}} — {{artist}}"],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as toca:
+        try:
+            vigia, resto = select.poll(), b""
+            vigia.register(1, 0)        # a Waybar fechou o cano
+            vigia.register(toca.stdout, select.POLLIN)
+            while not any(fd == 1 for fd, _ in vigia.poll()):
+                dados = os.read(toca.stdout.fileno(), 1 << 16)
+                if not dados:
+                    return
+                *linhas, resto = (resto + dados).split(b"\n")
+                for x in linhas:
+                    escrever(x.decode(errors="replace"))
+        finally:
+            toca.terminate()
+
+
 def parar():
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(2)
@@ -208,6 +239,8 @@ if __name__ == "__main__":
                 acompanhar("desenhar")
             case ["botao"]:
                 acompanhar("botao")
+            case ["musica"]:
+                acompanhar_musica()
             case ["abrir"]:
                 sys.exit(subprocess.run(["qs", "-p", CARD, "ipc", "call", "sputnik", "barra"], check=False).returncode)
             case ["parar"]:
@@ -220,5 +253,7 @@ if __name__ == "__main__":
                 sys.exit(2)
     except (BrokenPipeError, KeyboardInterrupt):
         os._exit(0)
+    except FileNotFoundError as e:
+        sys.exit(f"Falta o programa: {e.filename}")
     except OSError:
         sys.exit("O cérebro não está respondendo.")

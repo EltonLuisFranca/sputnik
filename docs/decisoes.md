@@ -96,6 +96,8 @@ O usuário quis o Sputnik na barra. A Waybar não informa onde cada módulo est�
 
 O mesmo complemento desenha a onda da voz no módulo da barra, na taxa do monitor: a Waybar só troca texto, e a onda de letras andava aos trancos. A cor vem do CSS da barra (verde quando ele ouve a pessoa). Sem o complemento, a onda de letras continua valendo.
 
+Ele também anima o ícone da música (`custom/media`) enquanto toca: três barrinhas, a 25 quadros por segundo, que não ouvem o som. `barra-waybar musica` acompanha o `playerctl`, para a animação começar e parar na hora.
+
 **Notificações na ilha:** quem as recebe continua sendo o mako; a ilha só lê, por `makoctl`, quando ele avisa no D-Bus que algo mudou. O mako não apaga o histórico nem diz a hora de cada uma: o que a pessoa limpou fica em `~/.local/state/sputnik/card.json`, preso àquela execução do mako (ele recomeça a numerar), e as que chegaram antes do card ficam sem hora. O corpo vira texto puro, porque uma imagem na marcação seria baixada da internet.
 
 ## Pesquisa que alguém parou (29/12/2026)
