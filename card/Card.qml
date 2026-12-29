@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import Quickshell
+import Quickshell.Widgets
 
 Rectangle {
     id: card
@@ -95,10 +96,12 @@ Rectangle {
     opacity: naBarra ? 0 : 1
     visible: opacity > 0
     // Ao fechar, primeiro encolhe até o tamanho da barra; só então some, e a troca não se nota.
+    // A espera sai do valor de destino: olhando `naBarra`, ela ainda via o estado anterior, e a ilha crescia invisível.
     Behavior on opacity {
+        id: sumir
         SequentialAnimation {
-            PauseAnimation { duration: card.naBarra && !card.reduzir ? 260 : 0 }
-            NumberAnimation { duration: 70 }
+            PauseAnimation { duration: sumir.targetValue === 0 && !card.reduzir ? 260 : 0 }
+            NumberAnimation { duration: sumir.targetValue === 0 ? 70 : 40 }
         }
     }
 
@@ -149,8 +152,27 @@ Rectangle {
         easing.type: card.reduzir ? Easing.OutQuad : Easing.OutBack
         easing.overshoot: 0.7
     }
-    Behavior on width { enabled: card.pronto; Mola {} }
-    Behavior on height { enabled: card.pronto; Mola {} }
+    // A ilha estica para os lados e logo atrás desce, com mais mola; para fechar, só recolhe.
+    component Estica: SequentialAnimation {
+        id: estica
+        property int espera: 0
+        property int tempo: 480
+        property real folga: 1.1
+        property bool cresce: true
+        PauseAnimation { duration: card.ilha && estica.cresce && !card.reduzir ? estica.espera : 0 }
+        NumberAnimation {
+            duration: card.reduzir ? 90 : !card.ilha ? 340 : estica.cresce ? estica.tempo : 250
+            easing.type: card.reduzir ? Easing.OutQuad : card.ilha && !estica.cresce ? Easing.InOutCubic : Easing.OutBack
+            easing.overshoot: card.ilha ? estica.folga : 0.7
+        }
+    }
+    Behavior on width { id: largar; enabled: card.pronto; Estica { cresce: largar.targetValue > card.width } }
+    Behavior on height { id: descer; enabled: card.pronto; Estica { cresce: descer.targetValue > card.height; espera: 50; tempo: 560; folga: 1.5 } }
+
+    // Ao sair da barra, as ondas acendem e uma luz atravessa o quadro.
+    property real clarao: 0
+    onNaBarraChanged: if (!naBarra && ilha && !reduzir) acender.restart()
+    NumberAnimation { id: acender; target: card; property: "clarao"; from: 1; to: 0; duration: 1100; easing.type: Easing.OutQuad }
 
     readonly property bool ditando: modelo.ditando
     onDitandoChanged: if (ditando) aberto = comTeclado = false;     // o cursor é o do outro programa
@@ -333,8 +355,9 @@ Rectangle {
         property real raio: quadro.raio
         property size tamanho: Qt.size(width, height)
         // mais presente quando ele ouve ou pensa, mais discreto atrás de texto
-        property real forca: ["ouvindo", "pensando"].indexOf(card.vista) >= 0 ? 0.6 : card.compacta ? 0.45 : 0.2
-        Behavior on forca { NumberAnimation { duration: 400 } }
+        property real base: ["ouvindo", "pensando"].indexOf(card.vista) >= 0 ? 0.6 : card.compacta ? 0.45 : 0.2
+        property real forca: base + 0.9 * card.clarao
+        Behavior on base { NumberAnimation { duration: 400 } }
         fragmentShader: card.fundo === "malha" ? "malha.frag.qsb" : "grade.frag.qsb"
     }
 
@@ -342,7 +365,7 @@ Rectangle {
     Rectangle {
         id: degrade
         property color tom: card.corIlha
-        Behavior on tom { ColorAnimation { duration: 250 } }
+        Behavior on tom { ColorAnimation { duration: 400; easing.type: Easing.OutCubic } }
         // Fechando, fica a cor que estava.
         Binding on tom {
             when: !card.naBarra
@@ -359,6 +382,25 @@ Rectangle {
             GradientStop { position: 0; color: Qt.alpha(degrade.tom, 0.85) }
             GradientStop { position: 0.45; color: Qt.alpha(degrade.tom, 0.35) }
             GradientStop { position: 1; color: Qt.alpha(degrade.tom, 0.12) }
+        }
+    }
+
+    ClippingRectangle {
+        anchors.fill: quadro
+        radius: quadro.raio
+        color: "transparent"
+        visible: card.clarao > 0 && quadro.visible
+        Rectangle {
+            width: 260; height: parent.height * 2
+            anchors.verticalCenter: parent.verticalCenter
+            rotation: 18
+            x: -width - 60 + (parent.width + width + 120) * (1 - card.clarao)
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: "transparent" }
+                GradientStop { position: 0.6; color: Qt.rgba(1, 1, 1, 0.22) }
+                GradientStop { position: 1; color: "transparent" }
+            }
         }
     }
 
@@ -511,6 +553,7 @@ Rectangle {
             height: parent.height
             modelo: card.modelo
             ativa: rosto.ativa
+            entrada: rosto.entrada
             reduzir: card.reduzir
             destaque: card.corViva
             ponteiro: card.ponteiro
@@ -540,6 +583,7 @@ Rectangle {
             id: musica
             anchors.fill: parent
             ativa: vistaMusica.ativa
+            entrada: vistaMusica.entrada
             comando: card.comandoMusica
         }
     }
@@ -557,6 +601,7 @@ Rectangle {
             id: calendario
             anchors.fill: parent
             ativa: vistaCalendario.ativa
+            entrada: vistaCalendario.entrada
             hoje: relogio.date
             cor: card.corCalendario
         }
@@ -576,6 +621,7 @@ Rectangle {
             anchors.fill: parent
             ligado: card.encaixado
             ativa: vistaNotificacoes.ativa
+            entrada: vistaNotificacoes.entrada
             cor: card.corNotificacoes
         }
     }

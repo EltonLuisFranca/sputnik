@@ -4,10 +4,12 @@ import QtQuick.Shapes
 import Quickshell
 import Quickshell.Services.Mpris
 import Quickshell.Widgets
+import "Entrada.js" as Entrada
 
 Item {
     id: s
     property bool ativa: false
+    property real entrada: 1
     property string comando: "spotify"      // o que roda para tocar com ele fechado
     property bool abrindo: false
     property bool falhou: false
@@ -98,6 +100,8 @@ Item {
         x: 24; y: 10
         width: 148; height: 148
         radius: 16
+        scale: 0.7 + 0.3 * Entrada.pula(s.entrada, 0)
+        rotation: -8 * (1 - Entrada.pula(s.entrada, 0))
         color: s.tocador ? Qt.rgba(1, 1, 1, 0.08) : "#1db954"
         Image {
             anchors.fill: parent
@@ -123,6 +127,8 @@ Item {
     Column {
         anchors { left: moldura.right; leftMargin: 24; right: parent.right; rightMargin: 24; verticalCenter: moldura.verticalCenter }
         visible: s.tocador === null
+        opacity: Entrada.passo(s.entrada, 0.15)
+        transform: Translate { x: 30 * (1 - Entrada.passo(s.entrada, 0.15)) }
         spacing: 14
         Text {
             text: s.abrindo ? "Abrindo o Spotify…" : s.falhou ? "O Spotify não abriu" : "Spotify fechado"
@@ -140,6 +146,8 @@ Item {
     Item {
         anchors { left: moldura.right; leftMargin: 24; right: parent.right; rightMargin: 24; top: moldura.top; bottom: moldura.bottom }
         visible: s.tocador !== null
+        opacity: Entrada.passo(s.entrada, 0.15)
+        transform: Translate { x: 30 * (1 - Entrada.passo(s.entrada, 0.15)) }
         Text {
             id: faixa
             anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 2 }
@@ -194,6 +202,7 @@ Item {
             id: teclas
             anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
             spacing: 14
+            scale: 0.6 + 0.4 * Entrada.pula(s.entrada, 0.35)
             Tecla {
                 desenho: "M16 1 L8.5 8 L16 15 Z M8.5 1 L1.5 8 L8.5 15 Z M0 1 H1.8 V15 H0 Z"
                 enabled: s.tocador !== null && s.tocador.canGoPrevious

@@ -1,10 +1,12 @@
 // O calendário na ilha: hoje em destaque, e o mês ao lado. A roda do mouse e as setas trocam de mês.
 import QtQuick
 import QtQuick.Shapes
+import "Entrada.js" as Entrada
 
 Item {
     id: c
     property bool ativa: false
+    property real entrada: 1
     property date hoje: new Date()
     property color cor: "#3f7cf4"
     property int salto: 0           // meses de distância do atual
@@ -78,6 +80,8 @@ Item {
         }
         Letra {
             text: c.dia
+            transformOrigin: Item.Left
+            scale: 0.6 + 0.4 * Entrada.pula(c.entrada, 0.05)
             font { pixelSize: 84; weight: Font.Bold; letterSpacing: -3 }
             lineHeight: 0.95
         }
@@ -132,12 +136,17 @@ Item {
                 Item {
                     id: casa
                     required property var modelData
+                    required property int index
+                    readonly property real vez: 0.06 + (Math.floor(index / 7) + index % 7) * 0.03     // em diagonal
                     width: lado.coluna; height: 25
+                    opacity: Entrada.passo(c.entrada, vez)
+                    transform: Translate { y: 12 * (1 - casa.opacity) }
                     Rectangle {
                         anchors.centerIn: parent
                         visible: casa.modelData.hoje
                         width: 24; height: 24; radius: 12
                         color: "white"
+                        scale: Entrada.pula(c.entrada, 0.5)
                     }
                     Letra {
                         anchors.centerIn: parent

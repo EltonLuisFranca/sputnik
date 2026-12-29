@@ -3,11 +3,13 @@ import QtQuick
 import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
+import "Entrada.js" as Entrada
 
 Item {
     id: s
     property bool ligado: false     // acompanhar o mako
     property bool ativa: false
+    property real entrada: 1
     property color cor: "#8b5cf6"
     // O que a pessoa já tirou da lista. O mako não deixa apagar o histórico, então quem chama guarda isto.
     property int limpas: 0          // tudo até este número
@@ -138,9 +140,11 @@ Item {
                 visible: s.quantas > 0
                 anchors.verticalCenter: parent.verticalCenter
                 text: s.quantas
+                transformOrigin: Item.Left
+                scale: 0.6 + 0.4 * Entrada.pula(s.entrada, 0.05)
                 font { pixelSize: 76; weight: Font.Bold; letterSpacing: -3 }
             }
-            Sino { visible: s.quantas === 0; x: 20; anchors.verticalCenter: parent.verticalCenter; scale: 3.2 }
+            Sino { visible: s.quantas === 0; x: 20; anchors.verticalCenter: parent.verticalCenter; scale: 3.2; transformOrigin: Item.Center; rotation: 25 * Math.sin(s.entrada * 14) * (1 - s.entrada) }
         }
         Botao {
             implicitHeight: 28
@@ -182,6 +186,9 @@ Item {
         delegate: Rectangle {
             id: cartao
             required property var modelData
+            required property int index
+            readonly property real veio: Entrada.passo(s.entrada, 0.1 + Math.min(index, 5) * 0.08)
+            transform: Translate { x: 60 * (1 - cartao.veio) }
             width: rolagem.width - 8
             height: Math.max(34, textos.height) + 20
             radius: 14

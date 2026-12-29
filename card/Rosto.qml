@@ -1,11 +1,13 @@
 // O lado esquerdo da ilha: olhos grandes, o que ele está fazendo e há quanto tempo.
 import QtQuick
+import "Entrada.js" as Entrada
 
 Item {
     id: r
     required property var modelo
     property bool ativa: false
     property bool reduzir: false
+    property real entrada: 1
     property point ponteiro             // nas mesmas coordenadas de `centro`
     property point centro
     property color destaque: "#4cc2ff"
@@ -30,7 +32,8 @@ Item {
     Olhos {
         x: r.width / 2
         y: 62
-        scale: 3.4
+        scale: 3.4 * (0.6 + 0.4 * Entrada.pula(r.entrada, 0))
+        abrindo: Entrada.pula(r.entrada, 0.15)       // acorda: os olhos se abrem
         visible: opacity > 0
         opacity: r.ouve && r.modelo.voz ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: 150 } }

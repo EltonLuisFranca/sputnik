@@ -98,6 +98,8 @@ O mesmo complemento desenha a onda da voz no módulo da barra, na taxa do monito
 
 Ele também anima o ícone da música (`custom/media`) enquanto toca: três barrinhas, a 25 quadros por segundo, que não ouvem o som. `barra-waybar musica` acompanha o `playerctl`, para a animação começar e parar na hora.
 
+**Abertura da ilha** (pedido do usuário em 29/12/2026): ela estica para os lados e logo atrás desce, com mola; as ondas acendem, uma luz atravessa o quadro, e o conteúdo chega em sequência (`card/Entrada.js`). Os parâmetros das animações saem do `targetValue` do `Behavior`: olhando `naBarra`, a animação ainda via o estado anterior, e a ilha crescia invisível por 0,26 s. Com movimento reduzido, nada disso roda.
+
 **Notificações na ilha:** quem as recebe continua sendo o mako; a ilha só lê, por `makoctl`, quando ele avisa no D-Bus que algo mudou. O mako não apaga o histórico nem diz a hora de cada uma: o que a pessoa limpou fica em `~/.local/state/sputnik/card.json`, preso àquela execução do mako (ele recomeça a numerar), e as que chegaram antes do card ficam sem hora. O corpo vira texto puro, porque uma imagem na marcação seria baixada da internet.
 
 ## Pesquisa que alguém parou (29/12/2026)

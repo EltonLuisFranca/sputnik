@@ -8,6 +8,7 @@ Item {
     property bool acordado: true
     property bool reduzir: false
     property real abertura: 1
+    property real abrindo: 1
     property color cor: "white"
 
     readonly property real dx: alvo.x - centro.x
@@ -29,7 +30,7 @@ Item {
                 color: o.acordado ? o.cor : "#6a6a72"
                 Behavior on color { ColorAnimation { duration: 250 } }
                 // dormindo, quando não há cérebro ligado
-                transform: Scale { origin.y: 6; yScale: o.acordado ? o.abertura : 0.25 }
+                transform: Scale { origin.y: 6; yScale: o.acordado ? Math.max(0.1, o.abertura * o.abrindo) : 0.25 }
             }
         }
     }
