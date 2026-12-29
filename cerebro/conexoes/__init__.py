@@ -31,6 +31,7 @@ from typing import Any
 from cerebro.conexoes.acoes import Acoes, risco_da_acao
 from cerebro.conexoes.claude_code import ClaudeCode
 from cerebro.conexoes.cofre import NOME_VALIDO
+from cerebro.conexoes.erros import ErroDoServidor
 from cerebro.conexoes.mcp_cliente import ServidorMCP
 from cerebro.conexoes.whatsapp import criar as criar_whatsapp
 from cerebro.contratos import ErroDeFerramenta, Ferramenta, Risco
@@ -102,7 +103,7 @@ class Conexoes:
     async def _resposta(s: ServidorMCP, acao: str, argumentos: dict[str, Any], leitura: bool) -> Any:
         servidor, resposta = s.nome, await s.chamar(acao, argumentos, leitura)
         if resposta.get("isError"):
-            raise ErroDeFerramenta(f"{servidor} respondeu com erro.")
+            raise ErroDoServidor(f"{servidor} respondeu com erro.")
         if isinstance(resposta.get("structuredContent"), dict):
             return resposta["structuredContent"]
         try:

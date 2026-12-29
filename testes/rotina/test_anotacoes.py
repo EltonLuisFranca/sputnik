@@ -1,32 +1,42 @@
 import pytest
 
 from cerebro.anotacoes import Anotacoes
+from cerebro.conexoes.erros import ErroDoServidor
 from cerebro.contratos import Contexto, ErroDeFerramenta
 
-SECAO = {"servidor": "x", "projeto": "Sputnik", "projetos": "p", "lista": "l", "ler": "g", "escrever": "u"}
+SECAO = {"servidor": "x", "nota": "Sputnik", "lista": "l", "ler": "g", "criar": "c", "escrever": "u"}
 
 
 class Servidor:
     def __init__(self):
-        self.projetos, self.nota = [{"id": 1, "name": "Outro"}], None
+        self.notas = {1: ["Sputnik de outro", "x", True], 2: ["Sputnik", "x", False]}      # título, texto, é minha
 
     async def ler(self, _, acao, args):
-        if acao == "p":
-            return {"projects": self.projetos}
-        assert args["project_id"] == 7
         if acao == "l":
-            return {"notes": [] if self.nota is None else [{"id": 3, "is_main": True}]}
-        return {"note": {"id": args["note_id"], "content": self.nota}}
+            return {"notes": [{"id": i, "title": t, "is_mine": minha} for i, (t, _, minha) in self.notas.items()]}
+        return {"note": {"content": self._nota(args)[1]}}
+
+    def _nota(self, args):
+        if args["note_id"] not in self.notas:
+            raise ErroDoServidor("não encontrada")
+        return self.notas[args["note_id"]]
 
     async def escrever(self, _, acao, args):
-        assert args["project_id"] == 7
-        self.nota = args["content"] if args["mode"] == "replace" else "\n".join(filter(None, [self.nota, args["content"]]))
+        if acao == "c":
+            novo = max(self.notas) + 1
+            self.notas[novo] = [args["title"], args["content"], True]
+            return {"note": {"id": novo}}
+        n = self._nota(args)
+        n[1] = args["content"] if args["mode"] == "replace" else n[1] + "\n" + args["content"]
         return {}
 
 
-async def test_anota_consulta_e_apaga():
+async def test_anota_consulta_e_apaga(tmp_path):
     s, sim = Servidor(), [False]
-    a = Anotacoes(SECAO, s.ler, s.escrever)
+
+    def novo():
+        return Anotacoes(SECAO, s.ler, s.escrever, tmp_path / "a.json")
+    a = novo()
 
     async def confirmar(_):
         return sim[0]
@@ -34,18 +44,20 @@ async def test_anota_consulta_e_apaga():
 
     async def usar(acao, texto=""):
         return (await a._usar({"acao": acao, "texto": texto}, ctx)).texto
-    with pytest.raises(ErroDeFerramenta, match="falta criar um projeto"):
-        await usar("anotar", "gosto de café sem açúcar")
-    s.projetos.append({"id": 7, "name": "sputnik"})     # criado depois: passa a valer sem reiniciar
     assert "nada anotado" in await usar("consultar")
     await usar("anotar", "gosto de café sem açúcar")
     await usar("anotar", "o carro vence a revisão em março")
+    assert list(s.notas) == [1, 2, 3] and s.notas[2][1] == "x"      # criou a dele, sem tocar nas outras
     for segredo in ("a senha do wifi é gato", "guarda Xk9#mPq2vL"):
         with pytest.raises(ErroDeFerramenta, match="Nada foi anotado"):
             await usar("anotar", segredo)
-    assert "café" in await usar("consultar", "café") and s.nota.count("\n") == 1
+    a = novo()                                                      # reiniciou: continua na mesma nota
+    assert "café" in await usar("consultar", "café") and s.notas[3][1].count("\n") == 1
     with pytest.raises(ErroDeFerramenta, match="Nada foi apagado"):
         await usar("apagar", "revisão do carro")
     sim[0] = True
     await usar("apagar", "revisão do carro")
-    assert "carro" not in s.nota and "café" in s.nota
+    assert "carro" not in s.notas[3][1] and "café" in s.notas[3][1]
+    del s.notas[3]                                                  # apagada na tela: cria outra
+    await usar("anotar", "recomeço")
+    assert "recomeço" in s.notas[max(s.notas)][1] and s.notas[max(s.notas)][2]

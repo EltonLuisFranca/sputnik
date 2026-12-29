@@ -118,6 +118,6 @@ Mensagem nova no socket: `{"t":"ditado","ligado":bool}`, nos dois sentidos.
 
 `conexoes/whatsapp.py` nunca repete um envio: por 10 minutos, recusa texto parecido para o mesmo contato e qualquer pedido que já estivesse correndo junto com o primeiro.
 
-`cerebro/anotacoes.py`: `anotacoes` anota, consulta e apaga na nota principal de um projeto MCP achado pelo nome (`[anotacoes]`). Recusa senhas; apagar sempre pede confirmação.
+`cerebro/anotacoes.py`: `anotacoes` anota, consulta e apaga numa nota só dele, num servidor MCP (`[anotacoes]`), criada na primeira anotação. Recusa senhas; apagar sempre pede confirmação.
 
 Se todas as últimas chamadas falham e a resposta do modelo não conta isso, `desmentido` (`nucleo/contexto.py`) acrescenta a correção.

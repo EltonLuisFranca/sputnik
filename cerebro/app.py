@@ -155,7 +155,8 @@ class Cerebro:
         if self._conexoes:
             todas += Rotina(c, self._conexoes.ler, self.precos.novidades).ferramentas()
             if (c.get("anotacoes") or {}).get("servidor"):
-                todas += Anotacoes(c["anotacoes"], self._conexoes.ler, self._conexoes.escrever).ferramentas()
+                todas += Anotacoes(c["anotacoes"], self._conexoes.ler, self._conexoes.escrever,
+                                   self._pasta_estado / "anotacoes.json").ferramentas()
         todas += importar("cerebro.root_cliente", "criar_ferramentas_root", {**c, **c.get("root", {})}) or []
         unicas: dict[str, Ferramenta] = {}
         for f in todas:
