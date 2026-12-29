@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Callable, Sequence
+from difflib import get_close_matches
 from typing import Any
 
 from cerebro.contratos import Ferramenta, Fonte, Resultado
@@ -32,6 +34,33 @@ def _sensatas(chamadas: list[Chamada]) -> list[Chamada]:
     return boas
 
 
+def _simples(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", texto) if not unicodedata.combining(c)).casefold()
+
+
+# Palavras com maiúscula que o modelo traduz ou acrescenta sem inventar nada.
+_COMUNS = frozenset("imperio republica reino unidos estado estados cidade norte sul leste oeste janeiro fevereiro marco abril maio junho "
+                    "julho agosto setembro outubro novembro dezembro segunda terca quarta quinta sexta sabado domingo".split())
+
+
+def sem_base(resposta: str, lido: str) -> list[str]:
+    """Nomes e números da resposta que não estão em nada do que foi lido. O modelo pequeno às vezes responde de
+    memória, e errado, com a página certa aberta."""
+    lido = _simples(lido)
+    palavras, digitos = set(re.findall(r"[^\W\d_]{3,}", lido)), re.sub(r"(?<=\d)[.,\s](?=\d)", "", lido)
+    faltam = []
+    for frase in re.split(r"(?<=[.!?:])\s+|\n+", resposta):
+        for nome in re.findall(r"(?<=[\s(\"“'/-])[A-ZÀ-Ý][^\W\d_]{3,}", frase):       # a primeira palavra tem maiúscula sempre
+            n = _simples(nome)
+            if n not in palavras and n not in _COMUNS and not get_close_matches(n, palavras, 1, 0.8):
+                faltam.append(nome)
+    for numero in re.findall(r"\d[\d.,]*\d", resposta):
+        n = re.sub(r"[.,]", "", re.sub(r",00$", "", numero))
+        if n not in digitos:
+            faltam.append(numero)
+    return list(dict.fromkeys(faltam))
+
+
 async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferramentas: Sequence[Ferramenta], *,
                    montar: Callable[[], list[dict[str, Any]]], anotar: Callable[[Msg], None],
                    passos: int, prioridade: int, fontes: dict[str, Fonte],
@@ -40,13 +69,18 @@ async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferrament
     """Devolve o texto final. Pode levantar DesistiuPorFalhas e os erros do modelo."""
     malformadas = vazias = prometidas = 0
     julgar: dict[str, bool] = {}
-    olhando = False
+    olhando = navegou = conferida = False
+    lido: list[str] = []
     for passo in range(passos):
         ultimo = passo == passos - 1
         if ultimo and passo:
             anotar(Msg("user", "[Aviso do sistema] Acabaram os passos. Responda agora com o que já tem e diga o que faltou."))
-        g: Geracao = await modelo.gerar(montar(), () if ultimo and passo else ferramentas,
-                                        prioridade=prioridade, ao_texto=ao_texto, **julgar)
+        mensagens = montar()
+        if not passo:
+            lido.append(next((str(m.get("content")) for m in reversed(mensagens) if m.get("role") == "user"), ""))
+        # Depois de um site, o texto só sai conferido: falado, não dá para voltar atrás.
+        g: Geracao = await modelo.gerar(mensagens, () if ultimo and passo else ferramentas,
+                                        prioridade=prioridade, ao_texto=None if navegou else ao_texto, **julgar)
         if g.chamadas and not (ultimo and passo):
             chamadas = _sensatas(g.chamadas[:CHAMADAS_POR_PASSO])
             # Sem raciocinar, o modelo pequeno aceitava o primeiro resultado, mesmo vazio, como resposta.
@@ -55,11 +89,15 @@ async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferrament
             julgar = {"pensar": True} if any(c.nome == "investigar" or c.nome == "navegar" and c.argumentos.get("acao") != "abrir"
                                              for c in chamadas) else {}
             anotar(Msg("assistant", g.texto, chamadas=chamadas))
+            if navegou and g.texto and ao_texto:
+                ao_texto(g.texto)
+            navegou = any(c.nome == "navegar" for c in chamadas)
             if ao_agir:
                 ao_agir(chamadas)
 
             def terminou(c: Chamada, r: Resultado) -> None:
                 anotar(do_resultado(c, r))
+                lido.append(r.texto)
                 for f in r.fontes:
                     fontes.setdefault(f.url, f)
 
@@ -78,6 +116,13 @@ async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferrament
                 anotar(Msg("user", "[Aviso do sistema] Você disse que ia olhar e não olhou. Chame a ferramenta agora, de um "
                                    "jeito diferente dos anteriores, ou dê a resposta final."))
                 continue
+            if navegou and not ultimo and not conferida and (faltam := sem_base(g.texto, "\n".join(lido))):
+                conferida = True
+                anotar(Msg("user", f"[Aviso do sistema] Confira antes de responder: {', '.join(faltam[:5])} não está em nada do que você leu. "
+                                   "Use navegar com a acao ler e responda pelo que está escrito, ou diga que não encontrou."))
+                continue
+            if navegou and ao_texto:
+                ao_texto(g.texto)
             return g.texto
         vazias += 1
         if vazias > 1:
