@@ -23,6 +23,7 @@ from cerebro.nucleo.estados import Estados
 from cerebro.nucleo.historico import Historico
 from cerebro.nucleo.maestro import Maestro
 from cerebro.nucleo.modelo import Modelo, Ollama
+from cerebro.nucleo.placa import Placa
 from cerebro.nucleo.politica import Confirmacoes, Executor
 from cerebro.nucleo.resposta import Saida
 from cerebro.nucleo.servidor import Cliente, Servidor
@@ -88,7 +89,8 @@ class Cerebro:
         self._ollama: Ollama | None = None
         self.vigia: Vigia | None = None
         if modelo is None:
-            self._ollama = Ollama(config["modelo"])
+            folga = config["modelo"]["folga_da_placa_mb"]
+            self._ollama = Ollama(config["modelo"], placa=Placa(folga) if folga else None)
             modelo = self.vigia = Vigia(self._ollama, ao_cair=lambda m: self.errar(m, "Tentar de novo"),
                                         ao_voltar=self._modelo_voltou)
         self.saida = Saida(enviar, frases_faladas=config["conversa"]["frases_faladas"], ao_mudar=self._saida_mudou)
@@ -134,6 +136,7 @@ class Cerebro:
         await self.relogios.iniciar()
         if self.vigia:
             self._servico(self.vigia.vigiar())
+            self._servico(self._ollama.vigiar_placa())
         if self.voz is None and self.config["voz"]["ativa"]:
             self.voz = importar("cerebro.voz", "criar_voz", self.config)
         if self.voz:

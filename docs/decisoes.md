@@ -81,3 +81,11 @@ Testado em 28/12/2026 num Hyprland aninhado, com ponteiro virtual, sobre uma jan
 ## Segundo efeito de fundo (28/12/2026)
 
 `malha.frag` desenha um mar de hexágonos em perspectiva, a pedido do usuário. A escolha fica em `~/.config/sputnik/card.json`, chave `fundo`: `grade` (padrão, quadradinhos) ou `malha`. O card troca na hora, ou por `qs -p card ipc call sputnik fundo malha`. O botão de configuração previsto deve mudar essa mesma chave.
+
+## Memória da placa de vídeo
+
+Em 28/12/2026 o Hyprland caiu porque a memória de vídeo acabou: a mesma placa roda o modelo e desenha a tela, e o compositor encerra a sessão quando não consegue alocar. Desde então:
+
+- o contexto do modelo é de 12288 tokens (era 16384): uns 600 MB a menos;
+- `modelo.folga_da_placa_mb` (1200) é o que o modelo nunca ocupa ao carregar; se não couber, parte dele fica no processador;
+- se a memória livre cair abaixo da metade da folga, o Sputnik solta o modelo, e o próximo pedido o carrega de novo com o que couber (`cerebro/nucleo/placa.py`).

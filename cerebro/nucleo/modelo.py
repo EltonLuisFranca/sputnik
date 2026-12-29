@@ -14,6 +14,7 @@ import httpx
 
 from cerebro.contratos import Ferramenta
 from cerebro.nucleo.filtro import Chamada, Separador
+from cerebro.nucleo.placa import MB, Placa
 
 log = logging.getLogger("sputnik.modelo")
 
@@ -97,8 +98,11 @@ def descrever_ferramenta(f: Ferramenta) -> dict[str, Any]:
 
 
 class Ollama:
-    def __init__(self, config: dict[str, Any], transporte: httpx.AsyncBaseTransport | None = None):
+    def __init__(self, config: dict[str, Any], transporte: httpx.AsyncBaseTransport | None = None,
+                 placa: Placa | None = None):
         self._c = config
+        self._placa = placa
+        self._camadas = self._precisa_mb = 0
         self.nome = config["nome"]
         self._http = httpx.AsyncClient(
             base_url=config["servidor"], transport=transporte, trust_env=False,
@@ -124,14 +128,61 @@ class Ollama:
         if "tools" not in capacidades:
             raise ErroDoModelo(f"O modelo {self.nome} não sabe usar ferramentas")
         self._capacidades = capacidades
+        if self._placa and not self._precisa_mb:
+            await self._medir(r.json().get("model_info") or {})
         return capacidades
+
+    async def _medir(self, info: dict[str, Any]) -> None:
+        """Quanto o modelo ocupa na placa: o arquivo mais a memória da conversa."""
+        def n(fim: str) -> int:
+            return next((v for k, v in info.items() if k.endswith(fim) and ".vision." not in k and isinstance(v, int)), 0)
+        cabecas, blocos = n(".attention.head_count"), n(".block_count")
+        try:
+            r = await self._http.get("/api/tags", timeout=10)
+            arquivo = next((m["size"] for m in r.json()["models"] if m["name"] == self.nome), 0)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return
+        if arquivo and cabecas and blocos:
+            conversa = 4 * blocos * n(".attention.head_count_kv") * n(".embedding_length") // cabecas * self._c["contexto"]
+            self._camadas, self._precisa_mb = blocos + 1, (arquivo + conversa) // MB
+
+    async def _carregado(self) -> dict[str, Any] | None:
+        """O modelo como está agora no servidor; vazio se não está. None: o servidor não disse."""
+        try:
+            r = await self._http.get("/api/ps", timeout=5)
+            return next((m for m in r.json()["models"] if m.get("name") == self.nome), {})
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+            return None
+
+    async def _opcoes(self) -> dict[str, Any]:
+        """Na hora de carregar com pouca memória de vídeo, parte do modelo fica no processador: mais
+        lento, mas a tela não cai. Já carregado, nada muda: outro valor faria o servidor recarregar."""
+        opcoes = {"num_ctx": self._c["contexto"]}
+        if self._placa and self._precisa_mb and await self._carregado() == {}:
+            camadas = self._placa.camadas(self._precisa_mb, self._camadas)
+            if camadas is not None:
+                log.warning("pouca memória de vídeo: %d de %d camadas na placa", camadas, self._camadas)
+                opcoes["num_gpu"] = camadas
+        return opcoes
+
+    async def vigiar_placa(self, intervalo: float = 2) -> None:
+        """Outro programa precisou da memória: solta o modelo. O próximo pedido carrega o que couber."""
+        while self._placa:
+            await asyncio.sleep(intervalo)
+            if self._placa.apertada() and (await self._carregado() or {}).get("size_vram"):
+                log.warning("memória de vídeo no fim: soltando o modelo")
+                try:
+                    await self._http.post("/api/generate", json={"model": self.nome, "keep_alive": 0})
+                except httpx.HTTPError:
+                    pass
+                await asyncio.sleep(10)     # dá tempo de a placa devolver
 
     async def aquecer(self) -> None:
         """Carrega o modelo antes do primeiro pedido, com o mesmo contexto que será usado."""
         try:
             await self._http.post("/api/generate", json={
                 "model": self.nome, "keep_alive": self._c["manter_carregado"],
-                "options": {"num_ctx": self._c["contexto"]}})
+                "options": await self._opcoes()})
         except httpx.HTTPError:
             pass        # quem percebe a queda é o próximo pedido ou a vigia
 
@@ -140,6 +191,7 @@ class Ollama:
         if self._capacidades is None:
             await self.verificar()
         corpo = self._corpo(mensagens, ferramentas, prioridade)
+        corpo["options"].update(await self._opcoes())
         nomes = [f.nome for f in ferramentas]
         if prioridade == AO_VIVO:
             async with self._fila.vaga(prioridade):
@@ -167,7 +219,7 @@ class Ollama:
         corpo: dict[str, Any] = {
             "model": self.nome, "messages": mensagens, "stream": True,
             "keep_alive": self._c["manter_carregado"],
-            "options": {"num_ctx": self._c["contexto"], "temperature": self._c["temperatura"],
+            "options": {"temperature": self._c["temperatura"],
                         "num_predict": self._c["maximo_conversa" if prioridade == AO_VIVO else "maximo_tarefas"]},
         }
         if ferramentas:

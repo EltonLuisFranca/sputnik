@@ -15,7 +15,8 @@ PADRAO: dict[str, dict[str, Any]] = {
     "modelo": {
         "servidor": "http://127.0.0.1:11434",
         "nome": "huihui_ai/qwen3-vl-abliterated:8b-thinking",
-        "contexto": 16384,            # num_ctx
+        "contexto": 12288,            # num_ctx
+        "folga_da_placa_mb": 1200,    # memória de vídeo que o modelo nunca ocupa: é a da tela; 0 desliga
         "manter_carregado": "30m",    # keep_alive; "0" descarrega logo após responder
         "aquecer": True,              # carrega o modelo ao iniciar
         "simultaneos": 1,             # pedidos ao mesmo tempo no servidor
