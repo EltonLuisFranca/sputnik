@@ -139,3 +139,16 @@ Se todas as últimas chamadas falham e a resposta do modelo não conta isso, `de
 ## Programas de terminal
 
 "Abre o Claude Code" abre um terminal com ele, que continua aberto depois. A lista é fechada (`_DE_TERMINAL` em `cerebro/ferramentas/programas.py`): abrir qualquer comando pelo nome deixaria um engano da transcrição desligar o computador. "Abre a pasta X com o Claude Code" começa naquela pasta.
+
+## Investigar por comandos
+
+`investigar` (`cerebro/ferramentas/investigar.py`) deixa o modelo rodar comandos de consulta sem pedir autorização, quantas vezes precisar. O que muda algo continua em `executar`, que confirma sempre.
+
+- A proteção não depende de reconhecer comandos perigosos. A linha roda num shell dentro do `bwrap` (pacote `bubblewrap`): disco inteiro em somente leitura, sem rede, sem soquetes, sem ver processos de fora, com as pastas de segredos vazias.
+- Processos, serviços, contêineres e janelas não existem lá dentro. A lista `VIVOS` roda fora, sem shell e com os argumentos conferidos; o que vier depois do `|` volta para a caixa. Ao acrescentar um comando, cuidado com opção que recebe valor antes do verbo (`systemctl -t status restart x`).
+- Senhas e chaves que apareçam na saída viram `[oculto]`. É uma rede de segurança, não uma garantia. A saída é conteúdo externo.
+- O argumento `contar` é a frase dita enquanto ele trabalha. Se o modelo repete a frase, o código troca por outra (`OUTRA_VEZ`); se a voz ainda está na frase anterior, a nova só aparece escrita.
+- Depois de cada comando o modelo raciocina por até `PENSAR_ATE` tokens para julgar o resultado (uns 7 s por passo). Sem isso ele aceitava saída vazia como resposta; sem limite, pensou quase dois minutos.
+- Anunciar "vou olhar" e parar não vale como resposta: o laço manda continuar, até duas vezes.
+- "Para", "cancela" ou "deixa pra lá" no meio do trabalho interrompe.
+- Com um modelo de 8B, a conclusão ainda pode sair errada, principalmente ao procurar algo em código.

@@ -187,7 +187,7 @@ def test_contrato():
     ferramentas = criar_ferramentas({})
     nomes = {f.nome for f in ferramentas}
     assert nomes == {"pesquisar", "ler_pagina", "info_sistema", "aparelho_de_som", "midia", "buscar_arquivos", "ler_arquivo",
-                     "escrever_arquivo", "abrir", "area_de_transferencia", "janela", "executar"}
+                     "escrever_arquivo", "abrir", "area_de_transferencia", "janela", "investigar", "executar"}
     for f in ferramentas:
         assert len(f.descricao) < 200 and f.grupo in {"internet", "sistema", "arquivos", "acoes"}
         assert set(f.parametros["required"]) <= set(f.parametros["properties"])

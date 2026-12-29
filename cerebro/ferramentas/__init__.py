@@ -10,8 +10,8 @@ from typing import Any
 
 from cerebro.contratos import Ferramenta
 
-from . import acoes, arquivos, comandos, internet, janelas, sistema, som
+from . import acoes, arquivos, comandos, internet, investigar, janelas, sistema, som
 
 
 def criar_ferramentas(config: dict[str, Any]) -> list[Ferramenta]:
-    return [f for modulo in (internet, sistema, som, arquivos, acoes, janelas, comandos) for f in modulo.criar(config)]
+    return [f for modulo in (internet, sistema, som, arquivos, acoes, janelas, investigar, comandos) for f in modulo.criar(config)]

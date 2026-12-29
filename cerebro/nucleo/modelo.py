@@ -97,6 +97,9 @@ def descrever_ferramenta(f: Ferramenta) -> dict[str, Any]:
             "function": {"name": f.nome, "description": f.descricao, "parameters": f.parametros}}
 
 
+PENSAR_ATE = 300     # tokens de raciocínio para julgar o resultado de um comando: uns 6 segundos
+
+
 class Ollama:
     def __init__(self, config: dict[str, Any], transporte: httpx.AsyncBaseTransport | None = None,
                  placa: Placa | None = None):
@@ -200,10 +203,12 @@ class Ollama:
             pass        # quem percebe a queda é o próximo pedido ou a vigia
 
     async def gerar(self, mensagens: list[dict[str, Any]], ferramentas: Sequence[Ferramenta] = (), *,
-                    prioridade: int = AO_VIVO, ao_texto: Callable[[str], None] | None = None) -> Geracao:
+                    prioridade: int = AO_VIVO, ao_texto: Callable[[str], None] | None = None,
+                    pensar: bool = False) -> Geracao:
+        """`pensar` liga o raciocínio só neste pedido, para julgar o resultado de uma investigação."""
         if self._capacidades is None:
             await self.verificar()
-        corpo = self._corpo(mensagens, ferramentas, prioridade)
+        corpo = self._corpo(mensagens, ferramentas, prioridade, pensar)
         nomes = [f.nome for f in ferramentas]
         if prioridade == AO_VIVO:
             async with self._fila.vaga(prioridade):
@@ -227,23 +232,44 @@ class Ollama:
                         pedido.cancel()
                         raise
 
-    def _corpo(self, mensagens: list[dict], ferramentas: Sequence[Ferramenta], prioridade: int) -> dict:
+    def _corpo(self, mensagens: list[dict], ferramentas: Sequence[Ferramenta], prioridade: int,
+               pensar: bool = False) -> dict:
         corpo: dict[str, Any] = {
             "model": self.nome, "messages": mensagens, "stream": True,
             "keep_alive": self._c["manter_carregado"],
             "options": {"temperature": self._c["temperatura"],
-                        "num_predict": self._c["maximo_conversa" if prioridade == AO_VIVO else "maximo_tarefas"]},
+                        "num_predict": self._c["maximo_conversa" if prioridade == AO_VIVO and not pensar else "maximo_tarefas"]},
         }
         if ferramentas:
             corpo["tools"] = [descrever_ferramenta(f) for f in ferramentas]
         if "thinking" in (self._capacidades or ()):
             modo = self._c["raciocinio_conversa" if prioridade == AO_VIVO else "raciocinio_tarefas"]
+            if pensar:
+                modo = "ligado"
+                corpo["pensar_ate"] = PENSAR_ATE
             corpo["think"] = modo == "ligado"
             if modo == "suprimido":
                 corpo["messages"] = [*mensagens, {"role": "assistant", "content": "<think>\n\n</think>\n\n"}]
         return corpo
 
     async def _pedir(self, corpo: dict, nomes: list[str], ao_texto: Callable[[str], None] | None) -> Geracao:
+        """Com `pensar`, o raciocínio tem um limite: passou dele, o modelo segue de onde parou, já decidindo.
+        Solto, ele chegou a pensar quase dois minutos antes de um único comando."""
+        limite = corpo.pop("pensar_ate", 0)
+        pensado: list[str] = []
+        g = await self._uma_vez(corpo, nomes, ao_texto, pensado, limite)
+        if g is None:
+            ideia = "".join(pensado).strip()
+            corpo["think"] = False
+            corpo["messages"] = [*corpo["messages"], {"role": "assistant", "content": f"<think>\n{ideia}\n\nChega de pensar: ou "
+                                 "rodo o próximo comando, ou respondo com o que vi.\n</think>\n\n"}]
+            g = await self._uma_vez(corpo, nomes, ao_texto, [], 0)
+        assert g is not None
+        return g
+
+    async def _uma_vez(self, corpo: dict, nomes: list[str], ao_texto: Callable[[str], None] | None,
+                       pensado: list[str], limite: int) -> Geracao | None:
+        """Nada quando o raciocínio passou do limite, em pedaços (cerca de um token cada)."""
         if self._carga.locked():
             self.ao_carregar()
         async with self._carga:
@@ -270,6 +296,10 @@ class Ollama:
                         raise _erro(500, str(dado["error"]))
                     msg = dado.get("message") or {}
                     # msg["thinking"] é o raciocínio: nunca sai daqui.
+                    if limite and msg.get("thinking"):
+                        pensado.append(msg["thinking"])
+                        if len(pensado) >= limite:
+                            return None
                     mostrar(separador.alimentar(msg.get("content") or ""))
                     for c in msg.get("tool_calls") or ():
                         f = c.get("function") or {}

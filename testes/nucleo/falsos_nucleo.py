@@ -30,7 +30,7 @@ class ModeloFalso:
         self.vistos: list[list[dict]] = []
         self.oferecidas: list[list[str]] = []
 
-    async def gerar(self, mensagens, ferramentas=(), *, prioridade=AO_VIVO, ao_texto=None) -> Geracao:
+    async def gerar(self, mensagens, ferramentas=(), *, prioridade=AO_VIVO, ao_texto=None, pensar=False) -> Geracao:
         self.vistos.append(copy.deepcopy(mensagens))
         self.oferecidas.append([f.nome for f in ferramentas])
         await asyncio.sleep(0)

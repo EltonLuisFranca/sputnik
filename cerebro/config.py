@@ -34,7 +34,7 @@ PADRAO: dict[str, dict[str, Any]] = {
         "janela_s": 15,               # continuação sem palavra de ativação; 0 desliga
     },
     "conversa": {
-        "passos": 8,
+        "passos": 14,                 # investigar gasta um por comando
         "esquecer_apos_min": 30,      # parado por esse tempo, o próximo pedido começa do zero
         "frases_faladas": 4,
         "grupos": [],                 # vazio: todos

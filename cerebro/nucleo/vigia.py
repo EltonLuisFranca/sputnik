@@ -41,12 +41,13 @@ class Vigia:
         self._caiu.set()
 
     async def gerar(self, mensagens: list[dict[str, Any]], ferramentas: Sequence[Ferramenta] = (), *,
-                    prioridade: int = AO_VIVO, ao_texto: Callable[[str], None] | None = None) -> Geracao:
+                    prioridade: int = AO_VIVO, ao_texto: Callable[[str], None] | None = None,
+                    pensar: bool = False) -> Geracao:
         while True:
             if prioridade != AO_VIVO:
                 await self._no_ar.wait()
             try:
-                return await self._modelo.gerar(mensagens, ferramentas, prioridade=prioridade, ao_texto=ao_texto)
+                return await self._modelo.gerar(mensagens, ferramentas, prioridade=prioridade, ao_texto=ao_texto, pensar=pensar)
             except ServidorForaDoAr:
                 self.caiu()
                 if prioridade == AO_VIVO:

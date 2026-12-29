@@ -15,6 +15,7 @@ from typing import Any
 from cerebro.contratos import Ferramenta, Fonte
 from cerebro.nucleo.agente import conduzir
 from cerebro.nucleo.contexto import Conversa, Msg, Turno, agora, desmentido, limite_de_contexto
+from cerebro.nucleo.filtro import Chamada
 from cerebro.nucleo.modelo import AO_VIVO, ErroDoModelo, Modelo, ServidorForaDoAr
 from cerebro.nucleo.politica import DesistiuPorFalhas, Executor, Sessao, urls_ditas
 from cerebro.nucleo.resposta import Resposta, Saida
@@ -24,6 +25,8 @@ log = logging.getLogger("sputnik.maestro")
 
 NAO_GUARDADA = "(resposta com algo particular, não guardada)"
 PEDIDO_MAXIMO = 8000        # caracteres
+OUTRA_VEZ = ("Ainda não é isso, vou tentar de outro jeito.", "Continuo procurando, já te aviso.",
+             "Está difícil de achar, mas ainda estou olhando.")
 
 INSTRUCOES = """Você é o Sputnik, assistente de voz no computador da pessoa. Responda em português do Brasil, em uma ou duas frases curtas, para serem ouvidas: sem listas, sem markdown, sem endereços.
 - Data, hora e tarefas em andamento vêm antes de cada pedido. Use só se servir para a resposta.
@@ -44,6 +47,13 @@ INSTRUCOES = """Você é o Sputnik, assistente de voz no computador da pessoa. R
 SOBRE = {
     "anotacoes": "- Falta saber quem é alguém, um gosto ou algo que a pessoa pode já ter contado: consulte anotacoes "
                  "antes de perguntar.",
+    "investigar": "- Pergunta sobre este computador (arquivos, projetos, programas, erros, por que algo não funciona): descubra "
+                  "com investigar em vez de dizer que não sabe. Um comando por vez: leia o resultado, veja se faz "
+                  "sentido e se responde; se não, tente outro caminho. Só afirme o que o resultado "
+                  "mostra; se não achou, diga isso e ofereça chamar o Claude. Conserto que muda algo: conte o que faria. "
+                  "Exemplos: por que um serviço falhou: systemctl status NOME, depois journalctl -u NOME -n 30. Onde algo "
+                  "está no código: rg -il palavra ~/Projects/NOME | head -20, depois sed -n 1,60p ARQUIVO. Mudanças não "
+                  "salvas no git: for d in ~/Projects/*/; do echo $d $(git -C $d status -s 2>/dev/null | wc -l); done",
     "chamar_claude": "- Programação ou análise longa: entregue a chamar_claude, com o pedido bem detalhado, porque ele "
                      "não vê esta conversa.",
     "buscar_acao": "- Dados e serviços da própria pessoa: ache a ação com buscar_acao e depois use usar_acao.",
@@ -60,6 +70,7 @@ class Atendimento:
     por_voz: bool
     turno: Turno
     resposta: Resposta
+    falou: bool = False             # escreveu algo neste passo, antes de agir
     agindo: bool = False            # usando ferramenta ou esperando confirmação
     execucao: asyncio.Task | None = None
     fontes: dict[str, Fonte] = field(default_factory=dict)
@@ -134,6 +145,10 @@ class Maestro:
             if a.resposta.texto and not a.agindo and a.execucao:
                 a.execucao.cancel()
 
+    @property
+    def agindo(self) -> bool:
+        return any(a.agindo for a in self.atendimentos)
+
     async def parar(self) -> None:
         execucoes = [a.execucao for a in self.atendimentos if a.execucao]
         for e in execucoes:
@@ -156,15 +171,27 @@ class Maestro:
         erro: tuple[str, str] | None = None
         try:
             def ao_texto(texto: str) -> None:
+                a.falou = True
                 if a.agindo:            # voltou das ferramentas e começou a falar
                     a.agindo = False
                     a.resposta.discreta = a.por_voz and not a.resposta.texto and ja_apareceu(a.turno)
                     a.resposta.separar()
                 a.resposta.acrescentar(texto)
 
-            def ao_agir(_: Any) -> None:
+            contados: set[str] = set()
+
+            def ao_agir(chamadas: Sequence[Chamada]) -> None:
                 a.agindo = True
                 a.resposta.falar_o_resto()
+                contado = next((str(c.argumentos["contar"]).strip() for c in chamadas if c.argumentos.get("contar")), "")
+                if contado and not a.falou:
+                    # Repetir a mesma frase não informa: a segunda vez quer dizer que a primeira não resolveu.
+                    if contado.casefold() in contados:
+                        contado = OUTRA_VEZ[min(len(contados), len(OUTRA_VEZ)) - 1]
+                    if contado.casefold() not in contados:
+                        a.resposta.narrar(contado[:200])
+                    contados.add(contado.casefold())
+                a.falou = False
                 self._ao_mudar()
 
             final = await conduzir(

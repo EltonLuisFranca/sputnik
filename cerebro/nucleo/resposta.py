@@ -36,6 +36,17 @@ class Resposta:
         if self.texto and not self.texto.endswith("\n"):
             self.texto += "\n\n"
 
+    def narrar(self, frase: str) -> None:
+        """Conta o que está fazendo, no meio do trabalho. Não gasta as frases da resposta. Se ainda está dizendo
+        a anterior, só escreve: falar tudo deixaria a voz atrasada em relação ao que acontece."""
+        falar = self._falar and not self._saida.dizendo
+        self.separar()
+        guardado, self._falar = self._falar, False
+        self.acrescentar(frase)
+        self._falar = guardado
+        if falar and self._saida.atual is self:
+            self._saida.dizer(frase)
+
     def so_no_card(self, texto: str) -> None:
         """Detalhe que não é falado."""
         self.falar_o_resto()

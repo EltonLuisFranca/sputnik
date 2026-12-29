@@ -6,6 +6,7 @@ import asyncio
 import importlib
 import json
 import logging
+import re
 import signal
 import time
 from collections.abc import Callable, Coroutine
@@ -18,6 +19,7 @@ from cerebro.contratos import ErroDeFerramenta, Ferramenta, Voz
 from cerebro.ditado import Ditado, quer_ditar
 from cerebro.ferramentas.copiados import Copiados
 from cerebro.ferramentas.processos import rodar as rodar_programa
+from cerebro.ferramentas.programas import simples
 from cerebro.nucleo.contexto import limite_de_contexto
 from cerebro.nucleo.estados import Estados
 from cerebro.nucleo.historico import Historico
@@ -46,6 +48,8 @@ DITADO_PARADO = 90          # segundos sem falar nada: encerra o ditado
 OUVINDO_MAXIMO = 40         # rede de segurança, caso a voz não avise que terminou
 FALA_MAXIMA = 60
 PAUSA_ANTES_DE_AVISAR = 4
+PARAR = re.compile(r"^(?:sputnik )?(?:(?:pode |ja )?(?:para|parar|pare|cancela|cancelar|chega|esquece|deixa)"
+                   r"(?: (?:isso|de|com|pra|para|la|o|a|procurar|buscar|procura|busca|investigar|por favor))*)$")
 REFAZER_ATE = 60            # pedido perdido mais velho que isso não é refeito sozinho
 
 
@@ -408,6 +412,10 @@ class Cerebro:
             outro = (lambda: self.pedir(texto, por_voz=por_voz, direto=False)) if certo[0] == "mover" else None
             self._fazer(self._em_tela_cheia(*certo, outro))
             return
+        if self.maestro.agindo and PARAR.match(" ".join(re.findall(r"\w+", simples(texto)))):
+            self._parou_de_ouvir()
+            self._fazer(self._parar_pedidos(por_voz))
+            return
         if self.voz and quer_ditar(texto):
             self._parou_de_ouvir()
             self._fazer(self.comecar_ditado())
@@ -429,6 +437,13 @@ class Cerebro:
         if self.saida.dizendo or self._falando:
             self._fazer(self.saida.calar())
         self.maestro.pedir(texto, por_voz=por_voz)
+
+    async def _parar_pedidos(self, por_voz: bool) -> None:
+        self.confirmacoes.recusar_todas()
+        await self.maestro.parar()
+        r = self.saida.nova(por_voz or self.tela_cheia.ligada)
+        r.acrescentar("Parei.")
+        r.terminar()
 
     async def parar_tudo(self) -> None:
         """Cancela tarefas e ferramentas em uso, recusa confirmações, cala e corta o microfone.

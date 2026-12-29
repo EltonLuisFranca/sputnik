@@ -163,7 +163,7 @@ async def rodar_uma(config: dict, ollama: Ollama, frase: int) -> Rodada:
     r = Rodada(frase)
 
     class ModeloMedido:
-        async def gerar(self, mensagens, fs=(), *, prioridade=0, ao_texto=None):
+        async def gerar(self, mensagens, fs=(), *, prioridade=0, ao_texto=None, pensar=False):
             def mostrar(texto: str) -> None:
                 if texto.strip():
                     passou = time.monotonic() - r.inicio
@@ -171,7 +171,7 @@ async def rodar_uma(config: dict, ollama: Ollama, frase: int) -> Rodada:
                     r.primeira_acao = r.primeira_acao or passou
                 if ao_texto:
                     ao_texto(texto)
-            g = await ollama.gerar(mensagens, fs, prioridade=prioridade, ao_texto=mostrar)
+            g = await ollama.gerar(mensagens, fs, prioridade=prioridade, ao_texto=mostrar, pensar=pensar)
             r.primeira_acao = r.primeira_acao or time.monotonic() - r.inicio
             r.chamadas += [(c.nome, c.argumentos) for c in g.chamadas]
             return g
