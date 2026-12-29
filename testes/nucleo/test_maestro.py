@@ -279,7 +279,8 @@ async def test_modulos_ausentes_nao_impedem_de_iniciar(montar, monkeypatch):
     def quebra(nome):
         raise ImportError(nome)
     monkeypatch.setattr(app.importlib, "import_module", quebra)
-    assert await c._juntar_ferramentas() == []
+    nomes = {f.nome for f in await c._juntar_ferramentas()}
+    assert nomes == {"copiados", "vigiar_preco"}        # as que já vêm no próprio cérebro
 
 
 async def test_volume_aparece_no_card_sem_abrir_o_painel(montar, registro):

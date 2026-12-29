@@ -69,7 +69,7 @@ class Ferramenta:
     grupo: str = "geral"                 # o núcleo oferece ao modelo só os grupos pertinentes
     demorada: bool = False               # deve rodar como tarefa de fundo
     limite_s: float = 60
-    privada: bool = False                # traz conversa de outras pessoas: o que sai dela não vai ao histórico
+    privada: bool = False                # conversa, dinheiro, texto copiado: o que sai dela não vai ao histórico
     # Recurso disputado ("pacman", caminho do arquivo): mesma chave roda em fila.
     recurso: Callable[[dict[str, Any]], str | None] | None = None
 
@@ -105,6 +105,7 @@ class Voz(Protocol):
     async def mudo(self, ligado: bool) -> None: ...          # ligado mata a captura de verdade
     async def falar_segurando(self, ligado: bool) -> None: ...
     async def ouvir(self, segundos: float) -> None: ...      # clique: a próxima fala dispensa o nome
+    async def ditar(self, ligado: bool) -> bool: ...         # cada fala vira `frase`, sem nome nem fim
     async def dizer(self, texto: str) -> None: ...           # enfileira uma frase
     async def calar(self) -> None: ...                       # para na hora e esvazia a fila
     async def abrir_janela(self, segundos: float) -> None: ...  # continuação sem ativação

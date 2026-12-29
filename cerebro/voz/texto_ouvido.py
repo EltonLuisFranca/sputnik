@@ -77,6 +77,8 @@ def tirar_nome(texto: str, nomes: tuple[str, ...], ativou: bool) -> str:
             if nota > melhor:
                 corte, melhor = fim.end(), nota
     resto = texto[corte:].strip(" \n,.;:!?…-") if corte else texto.strip()
+    if corte and not resto and (ola := re.search(r"\b(bom dia|boa tarde|boa noite)\b", texto[:corte], re.I)):
+        return ola[1].capitalize()      # "Bom dia, Sputnik": o pedido veio antes do nome
     if corte and (fim := re.search(r"[?!.]+\s*$", texto)) and resto:
         resto += fim.group().strip()
     return resto[:1].upper() + resto[1:]

@@ -7,6 +7,7 @@ Scope {
 
     property string estado: "repouso"
     property bool mudo: false
+    property bool ditando: false        // o que a pessoa fala está sendo escrito no programa em uso
     property bool janela: false         // dá para falar sem chamar
     property var bandas: []
     property bool voz: false
@@ -62,6 +63,10 @@ Scope {
             break;
         case "fala":
             falando = !!msg.ligado;
+            break;
+        case "ditado":
+            ditando = !!msg.ligado;
+            parcial = "";
             break;
         case "volume":
             volume = { de: limitar(msg.de), para: limitar(msg.para), mudo: !!msg.mudo };

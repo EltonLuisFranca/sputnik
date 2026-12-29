@@ -371,3 +371,19 @@ def test_ordem_clara_sem_o_nome_so_logo_depois_de_um_pedido():
     m.passar(1, 0.9)
     m.passar(1)
     assert m.ouvinte.de("frase") == [("Que horas são?",), ("Abre o navegador.",)]
+
+
+def test_ditado_emenda_as_frases_sem_o_nome():
+    m = Mesa()
+    m.textos = ["Primeira frase.", "Segunda frase.", "Sputnik aparece no texto."]
+    m.passar(1)
+    m.escuta.ditar(True)
+    for _ in range(3):
+        m.passar(1.5, 0.9)
+        m.passar(20)            # pausa longa não encerra
+    assert [f[0] for f in m.ouvinte.de("frase")] == ["Primeira frase.", "Segunda frase.", "Sputnik aparece no texto."]
+    assert not {"ativou", "desistiu"} & set(m.ouvinte.nomes())
+    m.escuta.ditar(False)
+    m.passar(2, 0.9)
+    m.passar(2)
+    assert len(m.ouvinte.de("frase")) == 3 and m.escuta._fase is Fase.REPOUSO

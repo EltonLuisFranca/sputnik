@@ -127,13 +127,25 @@ class VozLocal:
         elif ligado:
             self._avisar("desistiu")
 
-    async def ouvir(self, segundos: float) -> None:
-        for _ in range(60):             # o microfone pode estar acabando de abrir
+    async def _espera_microfone(self) -> bool:
+        for _ in range(60):             # pode estar acabando de abrir
             if self._ouvindo:
-                self._escuta.ouvir(segundos)
-                return
+                return True
             await asyncio.sleep(0.05)
-        self._avisar("desistiu")
+        return False
+
+    async def ouvir(self, segundos: float) -> None:
+        if await self._espera_microfone():
+            self._escuta.ouvir(segundos)
+        else:
+            self._avisar("desistiu")
+
+    async def ditar(self, ligado: bool) -> bool:
+        if ligado and not await self._espera_microfone():
+            return False
+        if self._escuta:
+            self._escuta.ditar(ligado)
+        return True
 
     async def dizer(self, texto: str) -> None:
         if self._fala:

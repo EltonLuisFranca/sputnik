@@ -27,6 +27,7 @@ ANTES_DA_ATIVACAO = blocos(1.5)
 FOLGA = blocos(0.3)
 ESPERA = blocos(5)            # ativou e ninguém falou
 LIMITE = blocos(30)
+SEM_FIM = blocos(24 * 3600)
 REPETICAO = blocos(2)         # ignora novas ativações
 ADIANTAR = FOLGA              # silêncio que já vale começar a transcrever
 PARCIAL = blocos(2)           # cada parcial pode atrasar a transcrição final
@@ -80,6 +81,7 @@ class Escuta:
         self._surdo_ate = self._ativa_de_novo = 0
         self._janela_depois = 0.0
         self._recente_ate = 0                   # até quando uma ordem clara dispensa o nome
+        self._ditado = False
         self._frase_nova = True                 # houve uma pausa: o que vier pode começar pelo nome
         self._repouso()
 
@@ -148,6 +150,21 @@ class Escuta:
             self._aguardar(blocos(segundos))
             self._avisar("ativou")
 
+    def ditar(self, ligado: bool) -> None:
+        """Toda fala vira frase, uma atrás da outra, até mandarem parar."""
+        with self._trava:
+            self._ditado, self._janela_depois = ligado, 0.0
+            self._repouso()
+            if ligado:
+                self._calar()
+                self._aguardar(SEM_FIM)
+
+    def _seguir_ditado(self) -> None:
+        piso = self._piso           # o que foi dito enquanto a frase anterior era transcrita ainda conta
+        self._repouso()
+        self._aguardar(SEM_FIM)
+        self._piso = piso
+
     def segurar(self, ligado: bool) -> None:
         with self._trava:
             if ligado and self._fase is not Fase.SEGURANDO:
@@ -200,7 +217,7 @@ class Escuta:
         a = self._a
         reserva = self._falando and not self.por_voz
         limiar = a.limiar_ativacao_falando if reserva else a.limiar_ativacao
-        if nota < limiar or self._n < self._ativa_de_novo:
+        if nota < limiar or self._n < self._ativa_de_novo or self._ditado:
             return False
         if self._fase not in (Fase.REPOUSO, Fase.AGUARDANDO):
             return False
@@ -294,7 +311,7 @@ class Escuta:
             if t.ativo and t.seguidos >= 2 and self._n >= self._surdo_ate:
                 self._fase = Fase.GRAVANDO
                 self._gravar_desde(max(t.inicio - FOLGA, self._piso))
-                if not self._ativou:
+                if not self._ativou and not self._ditado:
                     self._avisar("ativou")
                 # O nome já ficou para trás. Se vier de novo, sai pelo começo do texto.
                 self._ativou = False
@@ -346,6 +363,9 @@ class Escuta:
                 self._concluir(self._resultado)
 
     def _desistir(self, motivo: str = NAO_OUVIU) -> None:
+        if self._ditado:
+            self._seguir_ditado()
+            return
         motivo = (motivo,) if self._chamado else ()
         if self._conversa and not motivo and self._n < self._conversa_ate:
             # Foi só um ruído: não pode custar o resto do tempo que a pessoa tinha para continuar.
@@ -390,6 +410,12 @@ class Escuta:
         self._submeter(trabalho)
 
     def _concluir(self, r: Transcrito) -> None:
+        if self._ditado:
+            vale = not inventado(r.texto, r.confianca, self._a.confianca_minima, self._dica())
+            self._seguir_ditado()
+            if vale:
+                self._avisar("frase", r.texto.strip())
+            return
         if inventado(r.texto, r.confianca, self._a.confianca_minima, self._dica()):
             log.info("fala descartada, confiança %.2f", r.confianca)     # nunca o texto
             self._chamado |= self._conversa and self._com_voz >= FALOU_MESMO

@@ -24,15 +24,16 @@ O token não fica aqui: `python -m cerebro.conexoes.token guardar exemplo`.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from typing import Any
 
-from cerebro.conexoes.acoes import Acoes
+from cerebro.conexoes.acoes import Acoes, risco_da_acao
 from cerebro.conexoes.claude_code import ClaudeCode
 from cerebro.conexoes.cofre import NOME_VALIDO
 from cerebro.conexoes.mcp_cliente import ServidorMCP
 from cerebro.conexoes.whatsapp import criar as criar_whatsapp
-from cerebro.contratos import ErroDeFerramenta, Ferramenta
+from cerebro.contratos import ErroDeFerramenta, Ferramenta, Risco
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +77,24 @@ class Conexoes:
         await asyncio.gather(*self._abrindo, return_exceptions=True)
         for servidor in self._servidores.values():
             await servidor.fechar()
+
+    async def ler(self, servidor: str, acao: str, argumentos: dict[str, Any]) -> Any:
+        """Consulta direta, para o que o próprio assistente monta. Só aceita ação de leitura."""
+        s = self._servidores.get(servidor)
+        if not s:
+            raise ErroDeFerramenta(f"O servidor {servidor} não está na configuração.")
+        await s.atualizar()
+        if acao not in s.acoes or risco_da_acao(acao, s.acoes[acao]) is not Risco.LEITURA:
+            raise ErroDeFerramenta(f"{servidor} não tem a consulta {acao}.")
+        resposta = await s.chamar(acao, argumentos, True)
+        if resposta.get("isError"):
+            raise ErroDeFerramenta(f"{servidor} respondeu com erro.")
+        if isinstance(resposta.get("structuredContent"), dict):
+            return resposta["structuredContent"]
+        try:
+            return json.loads("".join(b.get("text", "") for b in resposta.get("content", [])))
+        except ValueError:
+            raise ErroDeFerramenta(f"{servidor} respondeu num formato que não conheço.") from None
 
     def ferramentas(self) -> list[Ferramenta]:
         claude = [self._claude.ferramenta()] if self._claude else []

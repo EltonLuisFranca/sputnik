@@ -102,3 +102,14 @@ Quando não entende uma fala que era com ele, o assistente diz "Não entendi. Po
 - `whatsapp_ler` lê uma conversa por vez. `whatsapp_enviar` sempre pede autorização no card, com o número e o texto exato, e nenhum ajuste dispensa isso.
 - Ferramenta com `privada=True` fica fora das tarefas de fundo, e a resposta que vem dela não entra no histórico.
 - Próximo passo previsto: trocar o programa por ações de WhatsApp no servidor MCP, que dispensam a chave do servidor.
+
+## Rotina, preços, copiados e ditado
+
+| Módulo | O que faz |
+|---|---|
+| `cerebro/rotina.py` | `resumo_do_dia` (só quando a pessoa diz "bom dia" ou pede) e `posso_comprar`. As contas são feitas no código; o modelo só conta o resultado. Cidade em `[rotina]`, consultas do servidor MCP em `[financas]` (exemplo no topo do arquivo), sempre de leitura. |
+| `cerebro/precos.py` | `vigiar_preco`: confere uma vez por dia, pelos dados que a loja publica na página. Avisa no card e numa notificação, **nunca por voz**. Lista em `precos.json`, na pasta de estado. |
+| `cerebro/ferramentas/copiados.py` | `copiados`: textos copiados nas últimas 24 h. Fica só na memória do programa e pula o que parece senha, chave ou cartão. |
+| `cerebro/ditado.py` | Reconhecido antes do modelo, em `Cerebro.pedir`. Cada fala é colada na janela em uso (`ferramentas/teclado.py`) e a área de transferência volta como estava. Para com "para de escrever", o botão Parar, o mudo ou 90 s de silêncio. |
+
+Mensagem nova no socket: `{"t":"ditado","ligado":bool}`, nos dois sentidos.

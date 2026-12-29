@@ -63,7 +63,7 @@ Rectangle {
     readonly property var alvo: {
         switch (vista) {
         case "percebeu": return [150, 34];
-        case "ouvindo": return [300, modelo.parcial ? 78 : 56];
+        case "ouvindo": return modelo.ditando ? [380, modelo.parcial ? 100 : 78] : [300, modelo.parcial ? 78 : 56];
         case "pensando": return [120, 40];
         case "trabalhando": return [Math.max(200, 60 + Math.min(6, modelo.tarefas.count) * 26), 40];
         case "painel": return [420, Math.min(480, painel.alturaIdeal)];
@@ -86,6 +86,9 @@ Rectangle {
     }
     Behavior on width { enabled: card.pronto; Mola {} }
     Behavior on height { enabled: card.pronto; Mola {} }
+
+    readonly property bool ditando: modelo.ditando
+    onDitandoChanged: if (ditando) aberto = comTeclado = false;     // o cursor é o do outro programa
 
     // ── volume: aparece por um instante, até por cima do painel ──
     property bool mostrandoVolume: false
@@ -432,13 +435,34 @@ Rectangle {
             Behavior on opacity { NumberAnimation { duration: 150 } }
         }
         Text {
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 20; bottomMargin: 10 }
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 20 }
+            anchors.bottomMargin: card.modelo.ditando ? 34 : 10
             text: card.modelo.parcial
             textFormat: Text.PlainText
             elide: Text.ElideLeft
             horizontalAlignment: Text.AlignHCenter
             color: "white"
             font { family: card.fonte; pixelSize: 13 }
+        }
+    }
+
+    // ── ditado: o que mostrar embaixo da onda ──
+    Vista {
+        ativa: card.vista === "ouvindo" && card.modelo.ditando
+        reduzir: card.reduzir
+        Text {
+            anchors { left: parent.left; leftMargin: 20; right: pararDitado.left; rightMargin: 10; verticalCenter: pararDitado.verticalCenter }
+            text: "Ditando. Diga \"para de escrever\""
+            elide: Text.ElideRight
+            color: card.apagado
+            font { family: card.fonte; pixelSize: 12 }
+        }
+        Botao {
+            id: pararDitado
+            anchors { right: parent.right; rightMargin: 12; bottom: parent.bottom; bottomMargin: 7 }
+            implicitHeight: 24
+            texto: "Parar"
+            onClicado: card.modelo.enviar({ t: "ditado", ligado: false })
         }
     }
 

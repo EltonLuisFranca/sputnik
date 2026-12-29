@@ -13,7 +13,10 @@ from pathlib import Path
 from typing import Any
 
 from cerebro import config as cfg
-from cerebro.contratos import Ferramenta, Voz
+from cerebro.contratos import ErroDeFerramenta, Ferramenta, Voz
+from cerebro.ditado import Ditado, quer_ditar
+from cerebro.ferramentas.copiados import Copiados
+from cerebro.ferramentas.processos import rodar as rodar_programa
 from cerebro.nucleo.contexto import limite_de_contexto
 from cerebro.nucleo.estados import Estados
 from cerebro.nucleo.historico import Historico
@@ -24,7 +27,9 @@ from cerebro.nucleo.resposta import Saida
 from cerebro.nucleo.servidor import Cliente, Servidor
 from cerebro.nucleo.tarefas import Gerente, gravar_privado
 from cerebro.nucleo.vigia import Vigia
+from cerebro.precos import Precos
 from cerebro.relogio import Relogios
+from cerebro.rotina import Rotina
 
 log = logging.getLogger("sputnik.app")
 
@@ -33,6 +38,7 @@ ERRO_NA_TELA = 12           # segundos
 NAO_ENTENDI_NA_TELA = 4
 REPETIR_ATE = 2             # quantas vezes seguidas pede para repetir e continua ouvindo
 OUVIR_CLICADO = 10          # segundos para começar a falar depois do clique
+DITADO_PARADO = 90          # segundos sem falar nada: encerra o ditado
 OUVINDO_MAXIMO = 40         # rede de segurança, caso a voz não avise que terminou
 FALA_MAXIMA = 60
 PAUSA_ANTES_DE_AVISAR = 4
@@ -73,6 +79,7 @@ class Cerebro:
         self.estados = Estados(enviar)
         self.historico = Historico(pasta_estado / "historico.jsonl", guardar=config["historico"]["guardar"],
                                    limite_kb=config["historico"]["limite_kb"])
+        self._pasta_estado = pasta_estado
         self._arquivo_estado = pasta_estado / "nucleo.json"
         self.confirmacoes = Confirmacoes(enviar, self._confirmando)
         self.executor = Executor(self.confirmacoes, modo_root=modo_root, liberadas=config["seguranca"]["liberadas"],
@@ -90,6 +97,9 @@ class Cerebro:
         self.maestro = Maestro(config, modelo, self.executor, self.gerente, self.saida, ao_mudar=self._atualizar,
                                ao_errar=self.errar, anotar=self.historico.anotar, pausa=self._pausa)
         self.relogios = Relogios(pasta_estado / "relogios.json", enviar, self._acabou_o_tempo)
+        self.ditado = Ditado()
+        self.copiados = Copiados()
+        self.precos: Precos | None = None
         self._ferramentas = ferramentas
         self._conexoes: Any = None
         self.voz = voz
@@ -136,6 +146,13 @@ class Cerebro:
         if self._conexoes:
             await self._conexoes.iniciar()
             todas += self._conexoes.ferramentas()
+        await self.copiados.iniciar()
+        self.precos = Precos(self._pasta_estado / "precos.json", avisar=self._avisar_calado, buscar=self._buscar_lojas,
+                             copiado=self.copiados.ultimo_endereco)
+        await self.precos.iniciar()
+        todas += self.copiados.ferramentas() + self.precos.ferramentas()
+        if self._conexoes:
+            todas += Rotina(c, self._conexoes.ler, self.precos.novidades).ferramentas()
         todas += importar("cerebro.root_cliente", "criar_ferramentas_root", {**c, **c.get("root", {})}) or []
         unicas: dict[str, Ferramenta] = {}
         for f in todas:
@@ -143,6 +160,23 @@ class Cerebro:
                 log.error("ferramenta repetida ignorada: %s", f.nome)
         log.info("%d ferramentas", len(unicas))
         return list(unicas.values())
+
+    async def _buscar_lojas(self, consulta: str) -> list[str]:
+        from cerebro.ferramentas.internet import PROVEDORES
+        ajustes = {**self.config, **self.config.get("ferramentas", {})}
+        provedor = PROVEDORES[ajustes.get("provedor", "searxng")](ajustes)
+        return [a.url for a in (await provedor.buscar(consulta, 12, False)).achados]
+
+    def _avisar_calado(self, frase: str) -> None:
+        """Aviso que ninguém pediu naquela hora: aparece, mas nunca fala. Pode ter gente dormindo."""
+        r = self.saida.nova(por_voz=False)
+        r.acrescentar(frase)
+        r.terminar()
+        self._fazer(self._notificar(frase))
+
+    @staticmethod
+    async def _notificar(frase: str) -> None:
+        await rodar_programa(["notify-send", "--app-name=Sputnik", "--", "Sputnik", frase], limite_s=5)
 
     async def _ligar_voz(self, voz: Voz) -> None:
         try:
@@ -157,6 +191,7 @@ class Cerebro:
 
     async def encerrar(self) -> None:
         self.confirmacoes.recusar_todas()
+        await self.parar_ditado()
         # A lista de tarefas em andamento fica no disco: no próximo início, aparecem interrompidas.
         self.gerente.congelar()
         await self.maestro.parar()
@@ -166,7 +201,7 @@ class Cerebro:
         await asyncio.gather(*self._servicos, *self._soltas, return_exceptions=True)
         for r in self._relogios.values():
             r.cancel()
-        for peca in (self.relogios, self.voz, self._conexoes, self._ollama):
+        for peca in (self.relogios, self.precos, self.copiados, self.voz, self._conexoes, self._ollama):
             if peca:
                 try:
                     async with asyncio.timeout(5):
@@ -221,6 +256,8 @@ class Cerebro:
                 self._fazer(self.gerente.cancelar(str(msg.get("id"))))
             case "ouvir":
                 self._fazer(self.ouvir_agora())
+            case "ditado":
+                self._fazer(self.comecar_ditado() if ligado else self.parar_ditado())
             case "mudo":
                 self._mudo_depois = False
                 self._fazer(self.mudar_mudo(ligado))
@@ -272,7 +309,8 @@ class Cerebro:
             mensagens.append(self._erro)
         if self.confirmacoes.pendente:
             mensagens.append(self.confirmacoes.pendente)
-        mensagens += [{"t": "fala", "ligado": self._falando}, self.estados.mensagem()]
+        mensagens += [{"t": "fala", "ligado": self._falando}, {"t": "ditado", "ligado": self.ditado.ligado},
+                      self.estados.mensagem()]
         if self._parcial:
             mensagens.append({"t": "parcial", "texto": self._parcial})
         for m in mensagens:
@@ -280,7 +318,57 @@ class Cerebro:
 
     # ── ações ──
 
+    async def comecar_ditado(self) -> None:
+        if self.ditado.ligado:
+            return
+        if not self.voz:
+            self.errar("A voz não está disponível para o ditado")
+            return
+        await self.saida.calar()
+        if self.estados.mudo:
+            self._mudo_depois = True
+            await self.voz.mudo(False)
+            self.estados.mudar(mudo=False)
+        self.copiados.pausado = True        # o que é ditado passa pela área de transferência
+        await self.ditado.comecar()
+        self._fechar_janela()
+        self.estados.mudar(respondendo=False, ouvindo=True)
+        self.servidor.transmitir({"t": "ditado", "ligado": True})
+        self._parar_relogio("ouvindo")
+        self._daqui_a("ditado", DITADO_PARADO, lambda: self._fazer(self.parar_ditado()))
+        if not await self.voz.ditar(True):
+            await self.parar_ditado()
+            self.errar("O microfone não abriu para o ditado")
+
+    async def parar_ditado(self) -> None:
+        if not self.ditado.ligado:
+            return
+        self._parar_relogio("ditado")
+        await self.ditado.parar()
+        if self.voz:
+            await self.voz.ditar(False)
+        await asyncio.sleep(0.2)            # o aviso da última cópia ainda está chegando
+        self.copiados.pausado = False
+        self.servidor.transmitir({"t": "ditado", "ligado": False})
+        self._parou_de_ouvir()
+        self._voltar_ao_mudo()
+
+    async def _ditou(self, texto: str) -> None:
+        self._daqui_a("ditado", DITADO_PARADO, lambda: self._fazer(self.parar_ditado()))
+        try:
+            if not await self.ditado.frase(texto):
+                await self.parar_ditado()
+        except ErroDeFerramenta as e:
+            await self.parar_ditado()
+            self.errar(str(e))
+
     def pedir(self, texto: str, *, por_voz: bool) -> None:
+        if self.voz and quer_ditar(texto):
+            self._parou_de_ouvir()
+            self._fazer(self.comecar_ditado())
+            return
+        if self.ditado.ligado:
+            self._fazer(self.parar_ditado())
         log.info("pedido por %s, %d caracteres", "voz" if por_voz else "texto", len(texto))     # nunca o conteúdo
         self._por_voz = por_voz
         self._ouvir_de_novo = False
@@ -300,6 +388,7 @@ class Cerebro:
         """Cancela tarefas e ferramentas em uso, recusa confirmações, cala e corta o microfone.
         Cronômetros continuam."""
         self.confirmacoes.recusar_todas()
+        await self.parar_ditado()
         await asyncio.gather(self.mudar_mudo(True), self.saida.calar(), self.maestro.parar(),
                              self.gerente.cancelar_todas(), return_exceptions=True)
         self.estados.mudar(respondendo=False, ouvindo=False, percebeu=False)
@@ -321,6 +410,8 @@ class Cerebro:
             self._fazer(self.mudar_mudo(True))
 
     async def mudar_mudo(self, ligado: bool) -> None:
+        if ligado:
+            await self.parar_ditado()
         if self.voz:
             await self.voz.mudo(ligado)
         if ligado:
@@ -437,6 +528,11 @@ class Cerebro:
         self.servidor.transmitir({"t": "parcial", "texto": texto})
 
     def frase(self, texto: str) -> None:
+        if self.ditado.ligado:
+            self._parcial = ""
+            self.servidor.transmitir({"t": "parcial", "texto": texto})
+            self._fazer(self._ditou(texto))
+            return
         self._parou_de_ouvir()
         self._nao_entendidos = 0
         if texto.strip():
@@ -444,6 +540,9 @@ class Cerebro:
         self._voltar_ao_mudo()
 
     def desistiu(self, motivo: str = "") -> None:
+        if self.ditado.ligado:          # o microfone fechou no meio
+            self._fazer(self.parar_ditado())
+            return
         log.info("a escuta terminou sem pedido")
         self._fechar_janela()
         self._parou_de_ouvir()
