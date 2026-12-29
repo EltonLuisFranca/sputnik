@@ -35,6 +35,7 @@ ShellRoot {
             property string corBarra: "black"
             property string corIlha: "#d97757"  // o degradê do Sputnik quando a barra cresce
             property string corCalendario: "#3f7cf4"
+            property string corNotificacoes: "#8b5cf6"
             property string comandoMusica: "spotify"
         }
     }
@@ -50,6 +51,9 @@ ShellRoot {
             property string monitor: ""
             property var porMonitor: ({})
             property int larguraBarra: 0
+            property int notificacoesLimpas: 0
+            property var notificacoesFora: []
+            property string notificacoesSessao: ""
         }
     }
 
@@ -180,7 +184,8 @@ ShellRoot {
             if (!card.aberto || !card.comTeclado)
                 raiz.irParaOMouse();
             mouse.acordar();
-            card.abrirPeloMouse({ "custom-media": "musica", "custom-macdate": "calendario", clock: "calendario" }[modulo] || "sputnik");
+            card.abrirPeloMouse({ "custom-media": "musica", "custom-macdate": "calendario", clock: "calendario",
+                "custom-notifications": "notificacoes" }[modulo] || "sputnik");
         }
         // Clicou no Sputnik da barra: abre no monitor do clique, ou fecha se já estava aberto nele.
         function barra(): void {
@@ -202,7 +207,7 @@ ShellRoot {
         function telacheia(ligado: bool, tela: string): void { dados.enviar({ t: "tela_cheia", ligado: ligado, tela: tela }); }
         function situacao(): string {
             return JSON.stringify({ vista: card.vista, naBarra: card.naBarra, estado: dados.estado, mudo: dados.mudo, ligado: dados.ligado,
-                monitor: raiz.tela ? raiz.tela.name : "", telaCheia: grande.situacao, x: Math.round(card.x), y: Math.round(card.y),
+                monitor: raiz.tela ? raiz.tela.name : "", telaCheia: grande.situacao, notificacoes: card.notificacoes.quantas, x: Math.round(card.x), y: Math.round(card.y),
                 l: Math.round(card.width), a: Math.round(card.height), teclado: card.comTeclado });
         }
     }
@@ -271,6 +276,16 @@ ShellRoot {
             corBarra: config.corBarra
             corIlha: config.corIlha
             corCalendario: config.corCalendario
+            corNotificacoes: config.corNotificacoes
+            notificacoes.limpas: posicao.notificacoesLimpas
+            notificacoes.fora: posicao.notificacoesFora
+            notificacoes.sessao: posicao.notificacoesSessao
+            notificacoes.onGuardar: (limpas, fora, sessao) => {
+                posicao.notificacoesLimpas = limpas;
+                posicao.notificacoesFora = fora;
+                posicao.notificacoesSessao = sessao;
+                arquivoPosicao.writeAdapter();
+            }
             comandoMusica: config.comandoMusica
             telaOcupada: !!raiz.espaco && raiz.espaco.hasFullscreen
             areaL: janela.width

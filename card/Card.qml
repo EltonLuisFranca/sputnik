@@ -21,6 +21,8 @@ Rectangle {
     property color corBarra: "black"
     property color corIlha: "#d97757"
     property color corCalendario: "#3f7cf4"
+    property color corNotificacoes: "#8b5cf6"
+    property alias notificacoes: notificacoes
     property string comandoMusica: "spotify"
     property point ponteiro           // posição do mouse na superfície
 
@@ -80,8 +82,9 @@ Rectangle {
     readonly property int moldura: ilha ? 8 : 0      // o preto em volta do quadro colorido
     readonly property int larguraIlha: Math.max(620, larguraBarra + 24)
     readonly property int larguraRosto: larguraIlha - 436
-    property string aba: "sputnik"          // ou "musica", "calendario"
-    readonly property bool pagina: vista === "musica" || vista === "calendario"
+    property string aba: "sputnik"          // ou uma das páginas
+    readonly property var paginas: ["musica", "calendario", "notificacoes"]
+    readonly property bool pagina: paginas.indexOf(vista) >= 0
     readonly property bool naBarra: ilha && (vista === "ouvindo" ? !modelo.parcial && !modelo.ditando
         : ["repouso", "mudo", "percebeu", "pensando", "trabalhando", "relogio"].indexOf(vista) >= 0)
     opacity: naBarra ? 0 : 1
@@ -117,7 +120,8 @@ Rectangle {
         if (!ilha)
             return m;
         if (!compacta)
-            return [larguraIlha, cabeca + moldura + (vista === "musica" ? 168 : vista === "calendario" ? 220 : Math.max(176, m[1]))];
+            return [larguraIlha, cabeca + moldura + (vista === "musica" ? 168 : vista === "calendario" ? 220
+                : vista === "notificacoes" ? notificacoes.alturaIdeal : Math.max(176, m[1]))];
         return [Math.max(larguraBarra, m[0]), cabeca + moldura + m[1]];
     }
     readonly property var medida: {
@@ -333,7 +337,7 @@ Rectangle {
         fragmentShader: card.fundo === "malha" ? "malha.frag.qsb" : "grade.frag.qsb"
     }
 
-    // A ilha tem um degradê: a cor do Sputnik, a da capa do disco ou a do calendário.
+    // A ilha tem um degradê: a cor do Sputnik, a da capa do disco ou a da página aberta.
     Rectangle {
         id: degrade
         property color tom: card.corIlha
@@ -341,7 +345,7 @@ Rectangle {
         // Fechando, fica a cor que estava.
         Binding on tom {
             when: !card.naBarra
-            value: card.vista === "musica" ? musica.cor : card.vista === "calendario" ? card.corCalendario : card.corIlha
+            value: ({ musica: musica.cor, calendario: card.corCalendario, notificacoes: card.corNotificacoes })[card.vista] || card.corIlha
             restoreMode: Binding.RestoreNone
         }
         anchors.fill: quadro
@@ -444,7 +448,7 @@ Rectangle {
             spacing: 4
             visible: card.vista === "painel" || card.pagina
             Repeater {
-                model: ["sputnik", "musica", "calendario"]
+                model: ["sputnik"].concat(card.paginas).filter(p => p !== "notificacoes" || notificacoes.tem)
                 Rectangle {
                     id: botaoAba
                     required property string modelData
@@ -473,6 +477,16 @@ Rectangle {
                         color: "transparent"
                         border { color: "white"; width: 1.5 }
                         Rectangle { width: parent.width; height: 4; radius: 2; color: "white" }
+                    }
+                    Item {          // um sino, com um ponto quando há o que ler
+                        anchors.centerIn: parent
+                        visible: botaoAba.modelData === "notificacoes"
+                        opacity: botaoAba.atual ? 1 : 0.6
+                        width: 12; height: 12
+                        Rectangle { x: 1.5; width: 9; height: 9; color: "white"; topLeftRadius: 4.5; topRightRadius: 4.5 }
+                        Rectangle { y: 8; width: 12; height: 1.5; radius: 0.75; color: "white" }
+                        Rectangle { x: 4; y: 10.5; width: 4; height: 1.5; radius: 0.75; color: "white" }
+                        Rectangle { x: 8; y: -2; width: 6; height: 6; radius: 3; color: "#ff6961"; visible: notificacoes.quantas > 0 }
                     }
                     MouseArea {
                         id: dedoAba
@@ -534,6 +548,24 @@ Rectangle {
             ativa: vistaCalendario.ativa
             hoje: relogio.date
             cor: card.corCalendario
+        }
+    }
+
+    // ── notificações ──
+    Vista {
+        id: vistaNotificacoes
+        ativa: card.vista === "notificacoes"
+        reduzir: card.reduzir
+        anchors.fill: undefined
+        y: card.cabeca
+        width: card.larguraIlha
+        height: notificacoes.alturaIdeal
+        Notificacoes {
+            id: notificacoes
+            anchors.fill: parent
+            ligado: card.encaixado
+            ativa: vistaNotificacoes.ativa
+            cor: card.corNotificacoes
         }
     }
 

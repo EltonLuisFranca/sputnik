@@ -9,7 +9,8 @@ StartLimitBurst=10
 [Service]
 # Partículas do modo tela cheia (sistema/compilar-particulas)
 Environment=QML_IMPORT_PATH=%D/sputnik/qml
-ExecStart=/usr/bin/qs -p %D/sputnik/programa/card --no-color --log-rules quickshell.io.socket.warning=false
+# O tema de ícones do sistema, para as notificações mostrarem o desenho de cada programa
+ExecStart=/bin/sh -c "QS_ICON_THEME=$$(gsettings get org.gnome.desktop.interface icon-theme | tr -d \\') exec /usr/bin/qs -p %D/sputnik/programa/card --no-color --log-rules quickshell.io.socket.warning=false"
 Restart=always
 RestartSec=2
 RestartSteps=5
