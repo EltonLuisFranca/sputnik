@@ -130,6 +130,38 @@ class Rotina:
         nomes = [visivel(str(t.get("title")))[:70] for t in tarefas[:3]]
         return f"Pendências abertas: {len(tarefas)}. " + (f"As primeiras: {'; '.join(nomes)}." if nomes else "")
 
+    async def _clientes(self) -> tuple[list[str], float]:
+        """O que cada cliente deve hoje: trabalhos prontos e não pagos."""
+        frases, total = [], 0.0
+        for p in (await self._consultar("projetos")).get("projects", []):
+            s = p.get("stats") or {}
+            if (v := _dinheiro(s.get("to_receive_amount"))) > 0:
+                n = int(s.get("to_receive_jobs") or 0)
+                total += v
+                frases.append(f"{visivel(str(p.get('name')))[:60]} {reais(v)}, de {n} trabalho{'s' * (n != 1)}")
+        return frases, total
+
+    async def _dos_clientes(self) -> str:
+        frases, _ = await self._clientes()
+        return "Trabalhos prontos que os clientes ainda não pagaram: " + ("; ".join(frases) or "nenhum") + "."
+
+    async def a_receber(self, args: dict[str, Any], ctx: Contexto) -> Resultado:
+        linhas = []
+        if self._financas.get("projetos"):
+            frases, total = await self._clientes()
+            linhas.append("Clientes devem, por trabalhos prontos e não pagos (valor de agora, é este que vale para "
+                          f"\"quanto o cliente me deve\"): {'; '.join(frases) or 'nada'}. Total: {reais(total)}.")
+        if self._financas.get("receber"):
+            previstas = (await self._consultar("receber")).get("transactions", [])
+            itens = [f"{visivel(str(i.get('description')))[:60]} {reais(_dinheiro(i.get('amount')))} em "
+                     f"{_dia(date.fromisoformat(str(i.get('date'))[:10]))}" + (" (atrasado)" if i.get("overdue") else "")
+                     for i in previstas if _dinheiro(i.get("amount")) >= 1]
+            linhas.append("Entradas anotadas nas finanças para os próximos 30 dias: " + ("; ".join(itens[:10]) or "nenhuma") + ".")
+        if len(linhas) == 2:
+            linhas.append("As duas listas podem falar do mesmo dinheiro: nunca some uma com a outra.")
+        linhas.append("Responda só o que foi perguntado, em até 3 frases, sem inventar nada.")
+        return Resultado("\n".join(linhas), externo=True)
+
     async def bom_dia(self, args: dict[str, Any], ctx: Contexto) -> Resultado:
         async def tentar(nome: str, parte: Awaitable[str]) -> str:
             try:
@@ -140,10 +172,13 @@ class Rotina:
                 return f"{nome}: não consegui ver agora."
         partes = [tentar("Tempo", self._tempo())]
         if self._financas.get("servidor"):
-            partes += [tentar("Contas", self._contas_do_dia()), tentar("Pendências", self._pendencias())]
+            partes += [tentar("Contas", self._contas_do_dia())]
+            if self._financas.get("projetos"):
+                partes.append(tentar("Clientes", self._dos_clientes()))
+            partes += [tentar("Pendências", self._pendencias())]
         linhas = await asyncio.gather(*partes)
         linhas += [f"Preço: {n}" for n in self._novidades()]
-        return Resultado("Cumprimente e conte isto em até 6 frases curtas, na ordem, sem inventar nada:\n"
+        return Resultado("Cumprimente e conte isto em até 7 frases curtas, na ordem, sem inventar nada:\n"
                          + "\n".join(linhas), externo=True)
 
     async def comprar(self, args: dict[str, Any], ctx: Contexto) -> Resultado:
@@ -196,4 +231,11 @@ class Rotina:
                     "parcelas": {"type": "integer", "description": "Só se for parcelado"},
                 }, ["item", "valor"]),
                 executar=self.comprar, risco=Risco.LEITURA, grupo="rotina", limite_s=60, privada=True))
+            if self._financas.get("projetos") or self._financas.get("receber"):
+                lista.append(Ferramenta(
+                    nome="a_receber",
+                    descricao="Quanto a pessoa tem a receber: o que cada cliente deve e as entradas previstas. Use sempre "
+                              "que ela perguntar o que tem para receber ou quanto um cliente deve.",
+                    parametros=objeto({}), executar=self.a_receber, risco=Risco.LEITURA, grupo="rotina", limite_s=45,
+                    privada=True))
         return lista

@@ -128,7 +128,7 @@ Se todas as últimas chamadas falham e a resposta do modelo não conta isso, `de
 
 - Mensagem: `{"t": "tela_cheia", "ligado": bool, "tela": "nome do monitor ou vazio"}`, nos dois sentidos. O cérebro guarda a situação e a manda no `sincronizar`.
 - `[tela_cheia] tela` em `config.toml` escolhe onde abre; vazio, na tela do card.
-- `card/TelaCheia.qml` é a janela; `card/Cena.qml` traduz o estado em luz e gesto; `card/particulas/` tem o item nativo (`pontos.cpp`) e os sombreadores. O mar passa só por trás da figura.
+- `card/TelaCheia.qml` é a janela; `card/Cena.qml` traduz o estado em luz e gesto (a figura é sempre branca e o mar, sempre azul); `card/particulas/` tem o item nativo (`pontos.cpp`) e os sombreadores. O mar passa só por trás da figura.
 - O item nativo é compilado por `sistema/compilar-particulas` e achado por `QML_IMPORT_PATH`. Sem ele, só este modo fica sem a figura.
 - Depois de mexer num sombreador: `/usr/lib/qt6/bin/qsb --glsl "120,150,300 es,330" -o X.qsb X`.
 - Para ver sem abrir janela nem usar a placa de vídeo: `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi LIBGL_ALWAYS_SOFTWARE=1` e `grabToImage`.

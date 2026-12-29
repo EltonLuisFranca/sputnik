@@ -124,3 +124,16 @@ def test_bom_dia_segue_mesmo_sem_financas_no_ar():
     r = Rotina({"financas": {"servidor": "x", "previsao": "p", "tarefas": "t"}}, ler, lambda: ["Fone baixou."])
     texto = asyncio.run(r.bom_dia({}, None)).texto
     assert "Contas: não consegui ver agora" in texto and "Fone baixou." in texto
+
+
+def test_a_receber_separa_clientes_de_lancamentos():
+    async def ler(servidor, acao, argumentos):
+        return {"p": {"projects": [{"name": "Loja Azul", "stats": {"to_receive_amount": "2500.00", "to_receive_jobs": 3}},
+                                   {"name": "Parado", "stats": {"to_receive_amount": "0.00", "to_receive_jobs": 0}}]},
+                "r": {"transactions": [{"description": "Loja Azul adiantado", "amount": "900.00", "date": "2026-12-20",
+                                        "overdue": {"days_late": 9}}]}}[acao]
+    r = Rotina({"financas": {"servidor": "s", "projetos": "p", "receber": "r"}}, ler)
+    assert "a_receber" in {f.nome for f in r.ferramentas()}
+    dito = asyncio.run(r.a_receber({}, None)).texto
+    assert "Loja Azul R$ 2.500,00, de 3 trabalhos" in dito and "Total: R$ 2.500,00" in dito and "Parado" not in dito
+    assert "R$ 900,00 em 20/12 (atrasado)" in dito and "nunca some" in dito

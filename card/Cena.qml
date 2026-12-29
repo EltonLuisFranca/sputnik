@@ -11,7 +11,6 @@ Item {
     property bool presente: false               // entra subindo do mar; sai voltando para ele
     property bool reduzir: false
     property point ponteiro: Qt.point(width / 2, height / 2)
-    property color destaque: "#4cc2ff"
     readonly property bool sumiu: !presente && montagem < 0.01
 
     readonly property string estado: modelo.estado
@@ -81,9 +80,6 @@ Item {
 
     readonly property real unidade: Math.min(width * 0.36, height * 0.26)
     readonly property real queixo: height * 0.46
-    readonly property color tinta: estado === "erro" ? "#ff4d5e" : ouvindo.ligado ? "#3ddc84" : destaque
-    property color tintaSuave: tinta
-    Behavior on tintaSuave { ColorAnimation { duration: 500 } }
 
     Rectangle {
         anchors.fill: parent
@@ -105,7 +101,6 @@ Item {
         fragmentos: c.pasta + "ponto.frag.qsb"
         p0: Qt.vector4d(c.tempo, width, height, 0.52)
         p1: Qt.vector4d(width / 2, c.queixo, c.unidade, c.montagem)
-        p2: Qt.vector4d(c.tintaSuave.r, c.tintaSuave.g, c.tintaSuave.b, 0.5 * Math.max(ouvindo.v, erro.v))
         p3: Qt.vector4d(0.6 * c.voz + 0.25 * falando.v, c.mare, 0, 0)
     }
     Pontos {
@@ -117,7 +112,7 @@ Item {
         fragmentos: c.pasta + "ponto.frag.qsb"
         p0: Qt.vector4d(c.tempo, width, height, 0)
         p1: Qt.vector4d(width / 2, c.queixo, c.unidade, c.montagem)
-        p2: Qt.vector4d(c.tintaSuave.r, c.tintaSuave.g, c.tintaSuave.b, 1 - 0.6 * sono.v)
+        p2: Qt.vector4d(0, 0, 0, 1 - 0.6 * sono.v)
         p3: Qt.vector4d(c.vira, c.acena, c.inclina, Math.sin(c.tempo * 1.25))
         p4: Qt.vector4d(ouvindo.v, c.voz, pensando.v, trabalhando.v)
         p5: Qt.vector4d(falando.v, respondendo.v, escrevendo.v, erro.v)

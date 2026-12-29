@@ -164,7 +164,6 @@ ShellRoot {
         id: grande
         modelo: dados
         tela: raiz.telaChamada(dados.telaCheiaEm)
-        destaque: config.corDestaque
         reduzir: raiz.reduzir
         ponteiro: Qt.point(mouse.x, mouse.y)
     }

@@ -9,7 +9,6 @@ Scope {
 
     required property var modelo
     required property var tela
-    property color destaque: "#4cc2ff"
     property bool reduzir: false
     property point ponteiro                     // posição no conjunto de monitores
     readonly property string situacao: !viva ? "fechada" : cena.status === Loader.Error ? "sem partículas" : "aberta em " + (tela ? tela.name : "?")
@@ -52,7 +51,6 @@ Scope {
                 anchors.fill: parent
                 onLoaded: {
                     item.reduzir = Qt.binding(() => raiz.reduzir);
-                    item.destaque = Qt.binding(() => raiz.destaque);
                     item.ponteiro = Qt.binding(() => raiz.tela
                         ? Qt.point(raiz.ponteiro.x - raiz.tela.x, raiz.ponteiro.y - raiz.tela.y) : Qt.point(0, 0));
                     item.presente = Qt.binding(() => raiz.quer);

@@ -9,7 +9,7 @@ layout(std140, binding = 0) uniform U {
     vec4 geral;     // opacidade, densidade da tela
     vec4 tela;      // tempo, largura, altura, -
     vec4 fig;       // centro x, queixo y, unidade, montagem (0 a 1)
-    vec4 tinta;     // cor e brilho geral
+    vec4 brilho;    // -, -, -, brilho geral
     vec4 gesto;     // vira, acena, inclina (radianos), respiração
     vec4 e1;        // ouvindo, voz no microfone, pensando, trabalhando
     vec4 e2;        // falando, respondendo, escrevendo, erro
@@ -131,10 +131,8 @@ void main() {
     p = mix(origem, p, m) + vec3(cos(g0), 0.0, sin(g0)) * 0.25 * m * (1.0 - m);
     luz *= mix(0.0, 1.0, smoothstep(0.0, 0.25, m)) * (1.0 + 1.2 * m * (1.0 - m) * 2.0);
 
-    vec3 base = mix(vec3(0.07, 0.36, 1.0), vec3(0.45, 0.82, 1.0), clamp(luz * 0.75, 0.0, 1.0));
-    vec3 tom = mix(base, tinta.rgb, clamp(0.25 * step(0.01, e1.x + e2.w) + 0.75 * min(1.0, quente) * step(0.01, e1.x + e2.w) + 0.6 * e2.w, 0.0, 1.0));
-    tom = mix(tom, vec3(0.80, 0.96, 1.0), clamp(quente - 0.7, 0.0, 0.55));
-    cor = tom * luz * tinta.w * geral.x;
+    vec3 tom = mix(vec3(0.74, 0.79, 0.87), vec3(1.0), clamp(luz * 1.2, 0.0, 1.0));     // sempre branca
+    cor = tom * luz * brilho.w * geral.x;
 
     float persp = 1.0 / (1.0 - p.z * 0.16);
     vec2 px = fig.xy + vec2(p.x, -p.y) * persp * fig.z;

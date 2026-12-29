@@ -10,7 +10,7 @@ layout(std140, binding = 0) uniform U {
     vec4 geral;     // opacidade, densidade da tela
     vec4 tela;      // tempo, largura, altura, horizonte (0 a 1)
     vec4 fig;       // centro x, queixo y, unidade (tudo em pontos da tela), presença
-    vec4 tinta;     // cor do reflexo e intensidade
+    vec4 r2;
     vec4 mov;       // agitação, entrada (0 a 1), -, -
     vec4 r4, r5, r6, r7;
 };
@@ -71,7 +71,6 @@ void main() {
         // A figura ilumina a água em volta dela.
         float reflexo = exp(-pow(max(0.0, abs(px.x - fig.x) / fig.z - 0.9) / 0.55, 2.0));
         luz *= 1.0 + 0.9 * reflexo * fig.w;
-        tom = mix(tom, tinta.rgb, clamp(reflexo * tinta.w * fig.w, 0.0, 0.8));
         luz *= smoothstep(a.y - 0.35, a.y + 0.15, mov.y * 1.4 - 0.1 * c.x);        // entra do horizonte para cá
     }
     luz *= (1.0 - silhueta(px)) * mov.y;
