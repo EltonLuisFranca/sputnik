@@ -3,17 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
+import signal
+import subprocess
+import tempfile
+from pathlib import Path
 
 import pytest
 
 from cerebro.contratos import Contexto, ErroDeFerramenta, Risco
+from cerebro.navegador import chrome
 from cerebro.navegador import navegador as modulo
 from cerebro.navegador.navegador import Navegador
 
-precisa = pytest.mark.skipif(not any(shutil.which(p) for p in modulo._PROGRAMAS), reason="sem Chrome")
+precisa = pytest.mark.skipif(not any(shutil.which(p) for p in chrome.PROGRAMAS), reason="sem Chrome")
 
-INICIO = """<title>Loja</title><h1>Bem-vindo</h1><p>Frete grátis hoje</p>
+RAIZ = Path(__file__).parents[2]
+INICIO = """<title>Loja</title><h1>Bem-vindo</h1><p>Frete grátis hoje</p><p>De <s>R$ 99</s> por R$ 80</p>
 <form action=/busca><input name=q placeholder="Pesquisar"><button>Buscar</button></form>
 <a href=/produto>Teclado azul</a><a href=/novo target=_blank>Outra aba</a><button style="display:none">Oculto</button>
 <select aria-label=Cor><option>Azul<option>Verde água</select><a href="http://192.168.0.1/">Roteador</a>
@@ -42,12 +49,39 @@ async def site():
         servidor.close_clients()        # o Chrome deixa conexões abertas de reserva
 
 
-@pytest.fixture
-async def nav(tmp_path, monkeypatch):
+RAPOSA = next((p for n in ("zen-browser", "firefox-developer-edition", "librewolf") if (p := shutil.which(n))), None)
+
+
+@pytest.fixture(params=["chrome", "extensao"])
+async def nav(request, tmp_path, monkeypatch):
     async def nenhuma():
         return None
     monkeypatch.setattr(modulo, "abertas", nenhuma)
-    n = Navegador({"argumentos": ["--headless=new"]}, {}, tmp_path / "perfil")
+    raposa = None
+    if request.param == "extensao":
+        if not RAPOSA:
+            pytest.skip("sem navegador que aceite a extensão")
+        casa, corrida = tmp_path / "casa", Path(tempfile.mkdtemp())     # curto: o caminho de um soquete tem limite
+        (perfil := tmp_path / "perfil/extensions").mkdir(parents=True)
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(corrida))
+        ambiente = {"PATH": "/usr/bin:/bin", "HOME": str(casa), "XDG_RUNTIME_DIR": str(corrida), "MOZ_HEADLESS": "1"}
+        subprocess.run([RAIZ / "sistema/extensao-navegador"], env=ambiente, check=True, stdout=subprocess.DEVNULL)
+        shutil.copy(casa / ".local/share/sputnik/sputnik.xpi", perfil / "sputnik@local.xpi")
+        (perfil.parent / "user.js").write_text('user_pref("extensions.autoDisableScopes", 0);\nuser_pref("extensions.enabledScopes", 15);\n'
+                                               'user_pref("xpinstall.signatures.required", false);\nuser_pref("extensions.startupScanScopes", 15);\nuser_pref("extensions.sideloadScopes", 15);\n'
+                                               'user_pref("datareporting.policy.dataSubmissionEnabled", false);\n')
+    n = Navegador({"argumentos": ["--headless=new"], "usar": request.param}, {}, tmp_path / "perfil")
+    await n.iniciar()
+    if request.param == "extensao":
+        raposa = subprocess.Popen([RAPOSA, "--no-remote", "--profile", perfil.parent], env=ambiente, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(200):
+            if n._extensao.ligada:
+                break
+            await asyncio.sleep(0.1)
+        if not n._extensao.ligada:
+            os.killpg(raposa.pid, signal.SIGTERM)
+        assert n._extensao.ligada
     n.pedidos, n.resposta = [], True
 
     async def confirmar(p):
@@ -62,13 +96,17 @@ async def nav(tmp_path, monkeypatch):
     n.usar = usar
     yield n
     await n.encerrar()
+    if raposa:
+        os.killpg(raposa.pid, signal.SIGTERM)
+        raposa.wait(10)
+        shutil.rmtree(corrida, ignore_errors=True)
 
 
 @precisa
 async def test_navega_e_pede_licenca_so_no_que_importa(nav, site):
     url, pedidos = site
     t = await nav.usar("abrir", endereco=url + "/")
-    assert 'campo "Pesquisar"' in t and 'link "Teclado azul"' in t and "Frete grátis" in t and "Oculto" not in t and "rolar_baixo" in t
+    assert 'campo "Pesquisar"' in t and 'link "Teclado azul"' in t and "Frete grátis" in t and "Oculto" not in t and "80" in t and "99" not in t and "rolar_baixo" in t
     assert "Rodapé" not in t and "Rodapé" in await nav.usar("ler")
     assert '"Verde água"' in await nav.usar("escrever", "Cor", texto="verde agua")
     await nav.usar("clicar", "Menu")

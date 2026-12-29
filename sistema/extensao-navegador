@@ -1,0 +1,20 @@
+#!/bin/sh
+# Prepara a extensão para navegadores da família do Firefox: gera o arquivo e registra a ponte, só nesta conta.
+# Depois a pessoa abre o arquivo no navegador e aceita. Desfazer: apagar os dois arquivos mostrados e remover a extensão.
+set -eu
+aqui=$(dirname "$(readlink -f "$0")")
+dados=${XDG_DATA_HOME:-$HOME/.local/share}/sputnik
+pontes=${1:-$HOME/.mozilla/native-messaging-hosts}
+mkdir -p "$dados" "$pontes"
+python3 - "$aqui/.." "$dados/sputnik.xpi" <<'P'
+import sys, zipfile
+raiz, saida = sys.argv[1:]
+with zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as z:
+    for dentro, fora in (("manifest.json", "extensao/manifest.json"), ("fundo.js", "extensao/fundo.js"), ("pagina.js", "cerebro/navegador/pagina.js")):
+        z.write(f"{raiz}/{fora}", dentro)
+P
+install -m 700 "$aqui/ponte-navegador" "$dados/ponte-navegador"
+printf '{"name": "sputnik", "description": "Sputnik", "path": "%s", "type": "stdio", "allowed_extensions": ["sputnik@local"]}\n' \
+    "$dados/ponte-navegador" > "$pontes/sputnik.json"
+echo "Extensão: $dados/sputnik.xpi"
+echo "Ponte:    $pontes/sputnik.json"

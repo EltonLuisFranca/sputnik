@@ -83,7 +83,8 @@
     let total = 0, bloco = null;
     for (let n; total < 2200 && (n = anda.nextNode());) {
       const t = limpo(n.textContent, 400), p = n.parentElement;
-      if (!t || !p || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(p.tagName) || vistos.some(v => v.contains(p) && (v.tagName !== 'A' || !p.closest('p,li,td,dd,h1,h2,h3,h4') || p.closest('nav,header,footer')))) continue;
+      if (!t || !p || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(p.tagName) || p.closest('s,del') ||     // preço antigo, riscado
+        vistos.some(v => v.contains(p) && (v.tagName !== 'A' || !p.closest('p,li,td,dd,h1,h2,h3,h4') || p.closest('nav,header,footer')))) continue;
       if (pedacos.at(-1)?.trim() === t) continue;
       const r = document.createRange(); r.selectNodeContents(n);
       if (!naTela(caixa(r)) || getComputedStyle(p).visibility === 'hidden') continue;
@@ -129,6 +130,44 @@
     return true;
   }
   const limpar = i => { const e = vistos[i]; e.focus(); if (e.select) e.select(); else getSelection().selectAllChildren(e); };
+  // Para o motor da extensão, que não tem como mandar um clique ou tecla de verdade: os mesmos avisos, na mesma ordem.
+  function tocar(i, x, y) {
+    const e = vistos[i], ali = noPonto(x, y), alvo = ali && dentro(ali, e) ? ali : e;
+    const o = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, detail: 1 };
+    const p = { ...o, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+    for (const n of ['over', 'move']) { alvo.dispatchEvent(new PointerEvent('pointer' + n, p)); alvo.dispatchEvent(new MouseEvent('mouse' + n, o)); }
+    alvo.dispatchEvent(new PointerEvent('pointerdown', { ...p, buttons: 1 }));
+    if (alvo.dispatchEvent(new MouseEvent('mousedown', { ...o, buttons: 1 }))) e.focus({ preventScroll: true });
+    alvo.dispatchEvent(new PointerEvent('pointerup', p));
+    alvo.dispatchEvent(new MouseEvent('mouseup', o));
+    const link = e.closest('a[href]');
+    if (link && link.target && !/^_(self|top|parent)$/.test(link.target)) {
+      let barrado = false;
+      const ver = c => { barrado = c.defaultPrevented; c.preventDefault(); };
+      addEventListener('click', ver, { once: true });
+      alvo.click();
+      removeEventListener('click', ver);
+      return barrado ? null : link.href;
+    }
+    alvo.click();
+    return null;
+  }
+  function digitar(i, texto) {
+    const e = vistos[i];
+    limpar(i);
+    if (document.execCommand('insertText', false, texto) && (e.isContentEditable || e.value === texto)) return;
+    const molde = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement : HTMLInputElement;
+    if (e.isContentEditable) e.textContent = texto; else Object.getOwnPropertyDescriptor(molde.prototype, 'value').set.call(e, texto);
+    for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true }));
+  }
+  function enter(i) {
+    const e = vistos[i], o = { bubbles: true, cancelable: true, composed: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 };
+    const seguiu = e.dispatchEvent(new KeyboardEvent('keydown', o)) && e.dispatchEvent(new KeyboardEvent('keypress', o));
+    e.dispatchEvent(new KeyboardEvent('keyup', o));
+    if (!seguiu || !e.isConnected || !e.form || e.tagName !== 'INPUT') return;
+    const botao = [...e.form.elements].find(b => b.type === 'submit' && !b.disabled);
+    if (botao) botao.click(); else e.form.requestSubmit();
+  }
   function rolar(quanto) {
     const mexe = e => e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY);
     let e = noPonto(innerWidth / 2, innerHeight / 2);
@@ -167,5 +206,5 @@
       o.animate([{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(1.5)', opacity: 0 }], 450).onfinish = () => o.remove();
     }
   }
-  globalThis.sputnik = { ver, ler, alvo, escolher, buscar, limpar, rolar, ponteiro, parecenca };
+  globalThis.sputnik = { ver, ler, alvo, escolher, buscar, limpar, tocar, digitar, enter, rolar, ponteiro, parecenca };
 })()

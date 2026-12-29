@@ -1,0 +1,42 @@
+#!/usr/bin/python3
+"""Liga a extensão do navegador ao cérebro. Quem inicia é o navegador (native messaging).
+
+Fica à espera quando o Sputnik está desligado e volta sozinha quando ele liga. Só repassa: não guarda nem registra nada."""
+import json
+import os
+import socket
+import struct
+import sys
+import threading
+import time
+
+SOQUETE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "sputnik/navegador.sock")
+atual = None
+
+
+def do_navegador():
+    entrada = sys.stdin.buffer
+    while len(tamanho := entrada.read(4)) == 4:
+        m = entrada.read(struct.unpack("=I", tamanho)[0])
+        if s := atual:
+            try:
+                s.sendall(json.dumps(json.loads(m)).encode() + b"\n")
+            except (OSError, ValueError):
+                pass
+    os._exit(0)     # o navegador fechou
+
+
+threading.Thread(target=do_navegador, daemon=True).start()
+while True:
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.connect(SOQUETE)
+            atual = s
+            for linha in s.makefile("rb"):
+                linha = linha.strip()
+                sys.stdout.buffer.write(struct.pack("=I", len(linha)) + linha)
+                sys.stdout.buffer.flush()
+    except OSError:
+        pass
+    atual = None
+    time.sleep(2)

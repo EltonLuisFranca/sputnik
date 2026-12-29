@@ -187,6 +187,10 @@ class Cerebro:
         if (c.get("navegador") or {}).get("ativo", True):
             self._navegador = Navegador(c.get("navegador") or {}, (c.get("ferramentas") or {}).get("telas") or {},
                                         olhar=self._olhar if self._ollama else None)
+            try:
+                await self._navegador.iniciar()
+            except OSError as e:
+                log.error("a extensão do navegador não terá como se ligar: %s", type(e).__name__)
             todas += self._navegador.ferramentas()
         todas += importar("cerebro.root_cliente", "criar_ferramentas_root", {**c, **c.get("root", {})}) or []
         unicas: dict[str, Ferramenta] = {}

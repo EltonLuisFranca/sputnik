@@ -46,7 +46,7 @@ else
     faz install -d -m 700 "$config" "$estado"
     faz rm -rf "$programa.novo" "$programa.velho"
     faz mkdir "$programa.novo"
-    for parte in cerebro card root sistema pyproject.toml uv.lock README.md; do
+    for parte in cerebro card extensao root sistema pyproject.toml uv.lock README.md; do
         [ ! -e "$origem/$parte" ] || faz cp -a "$origem/$parte" "$programa.novo/"
     done
     # A troca é de pastas inteiras: uma cópia interrompida não estraga a versão que funciona.

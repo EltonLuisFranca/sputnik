@@ -1,0 +1,10 @@
+{
+  "manifest_version": 2,
+  "name": "Sputnik",
+  "version": "1.0",
+  "description": "Deixa o Sputnik usar sites numa janela só dele, com um ponteiro próprio. Fala só com o programa instalado neste computador.",
+  "browser_specific_settings": { "gecko": { "id": "sputnik@local", "strict_min_version": "115.0" } },
+  "permissions": ["nativeMessaging", "tabs", "webNavigation", "<all_urls>"],
+  "incognito": "not_allowed",
+  "background": { "scripts": ["fundo.js"] }
+}
