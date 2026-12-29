@@ -59,6 +59,7 @@ class Saida:
         self._transmitir = transmitir
         self._limite_frases = frases_faladas
         self._ao_mudar = ao_mudar
+        self.so_voz = False                     # ninguém está lendo: fala a resposta inteira
         self._espera: deque[Resposta] = deque()
         self._numero = 0
         # Ids nunca se repetem entre reinícios: o card não pode emendar uma resposta em outra.
@@ -106,7 +107,7 @@ class Saida:
         return {"t": "texto_fim", "id": r.id, "fontes": [{"titulo": f.titulo, "url": f.url} for f in r.fontes]}
 
     def _dizer(self, r: Resposta, frase: str) -> None:
-        if self.voz and r._faladas < self._limite_frases:
+        if self.voz and (self.so_voz or r._faladas < self._limite_frases):
             r._faladas += 1
             self.dizer(frase)
 

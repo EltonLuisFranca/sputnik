@@ -1,4 +1,4 @@
-// Modo tela cheia: a cena de partículas num monitor inteiro, com o pedido e a resposta embaixo.
+// Modo tela cheia: a cena de partículas num monitor inteiro. O card some enquanto ela está aberta.
 // Não recebe o teclado. A cena só existe enquanto está aberta, para devolver a memória de vídeo.
 import QtQuick
 import Quickshell
@@ -13,7 +13,7 @@ Scope {
     property bool reduzir: false
     property point ponteiro                     // posição no conjunto de monitores
     readonly property string situacao: !viva ? "fechada" : cena.status === Loader.Error ? "sem partículas" : "aberta em " + (tela ? tela.name : "?")
-    signal abriu()
+    readonly property bool aberta: viva && quer
 
     readonly property bool quer: modelo.telaCheia && tela !== null
     property bool viva: false
@@ -41,8 +41,6 @@ Scope {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "sputnik-tela-cheia"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        onVisibleChanged: if (visible) raiz.abriu()
-        onScreenChanged: if (visible) raiz.abriu()
 
         Item {
             id: palco
@@ -73,74 +71,26 @@ Scope {
                 text: "As partículas ainda não foram compiladas.\nRode sistema/compilar-particulas."
             }
 
-            // ── o que foi dito ──
-            Column {
-                id: textos
-                readonly property var m: raiz.modelo
-                readonly property bool ouvindo: m.estado === "ouvindo"
-                readonly property string dito: ouvindo ? m.parcial : m.pedido
-                readonly property string resposta: m.estado === "erro" ? m.erroTexto : ouvindo ? "" : m.resposta
-                readonly property bool aVista: ouvindo || ["pensando", "trabalhando", "respondendo", "confirmar", "erro"].indexOf(m.estado) >= 0
-
-                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: parent.height * 0.07 }
-                width: Math.min(parent.width * 0.82, 980 * palco.escala)
-                spacing: 18 * palco.escala
-                opacity: aVista && raiz.quer ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 450 } }
-
-                Text {
-                    width: parent.width
-                    visible: text !== ""
-                    text: textos.ouvindo && !textos.dito ? "Ouvindo…" : textos.dito
-                    textFormat: Text.PlainText
-                    color: textos.ouvindo ? "#d8f7e6" : "#8fa9c4"
-                    font.pixelSize: (textos.ouvindo ? 34 : 24) * palco.escala
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 3
-                    elide: Text.ElideRight
-                    style: Text.Outline; styleColor: "#c0000814"
-                }
-                // Resposta comprida: acompanha o fim enquanto chega. O texto todo fica no card.
-                Item {
-                    width: parent.width
-                    height: Math.min(fala.implicitHeight, palco.height * 0.24)
-                    visible: fala.text !== ""
-                    clip: true
-                    Text {
-                        id: fala
-                        width: parent.width
-                        anchors.bottom: raiz.modelo.respostaPronta ? undefined : parent.bottom
-                        anchors.top: raiz.modelo.respostaPronta ? parent.top : undefined
-                        text: textos.resposta
-                        textFormat: Text.PlainText
-                        color: raiz.modelo.estado === "erro" ? "#ffb3bb" : "#eef6ff"
-                        font.pixelSize: (text.length > 420 ? 24 : text.length > 160 ? 30 : 38) * palco.escala
-                        lineHeight: 1.18
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        style: Text.Outline; styleColor: "#c0000814"
-                    }
-                }
+            // Aqui a conversa é só por voz: nada é escrito. Clicar na figura é o jeito de falar sem chamar.
+            MouseArea {
+                anchors.fill: parent
+                onClicked: raiz.modelo.enviar({ t: "ouvir" })
             }
 
-            // ── fechar: aparece quando o mouse mexe aqui ──
-            HoverHandler { id: passa; onPointChanged: { fechar.aceso = true; apaga.restart(); } }
-            Timer { id: apaga; interval: 2200; onTriggered: fechar.aceso = false }
-            Rectangle {
+            // ── fechar ──
+            Item {
                 id: fechar
-                property bool aceso: false
-                anchors { top: parent.top; right: parent.right; margins: 28 * palco.escala }
-                width: 46 * palco.escala; height: width; radius: width / 2
-                color: toque.containsMouse ? "#40ffffff" : "#1cffffff"
-                opacity: (aceso && passa.hovered) || cena.status === Loader.Error ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 250 } }
+                anchors { top: parent.top; right: parent.right; margins: 20 * palco.escala }
+                width: 44 * palco.escala; height: width
                 Repeater {
                     model: [45, -45]
                     Rectangle {
                         required property int modelData
                         anchors.centerIn: parent
-                        width: parent.width * 0.42; height: 2; radius: 1; rotation: modelData; color: "white"
+                        width: fechar.width * 0.36; height: 1.6 * palco.escala; radius: height / 2; rotation: modelData
+                        antialiasing: true
+                        color: toque.containsMouse ? "#8a94a3" : "#39414d"
+                        Behavior on color { ColorAnimation { duration: 180 } }
                     }
                 }
                 MouseArea {

@@ -167,16 +167,14 @@ ShellRoot {
         destaque: config.corDestaque
         reduzir: raiz.reduzir
         ponteiro: Qt.point(mouse.x, mouse.y)
-        // Quem abre por último fica por cima: o card, com as confirmações, volta para a frente.
-        onAbriu: if (tela === raiz.tela) { janela.recolocar = true; Qt.callLater(() => janela.recolocar = false); }
     }
 
     PanelWindow {
         id: janela
 
-        property bool recolocar: false
         screen: raiz.tela
-        visible: raiz.tela !== null && !recolocar
+        // Em tela cheia o card some. Só volta para pedir uma autorização, que nunca vale por voz.
+        visible: raiz.tela !== null && (!grande.aberta || dados.confirmacao !== null)
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         anchors { top: true; bottom: true; left: true; right: true }

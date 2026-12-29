@@ -39,6 +39,7 @@ log = logging.getLogger("sputnik.app")
 VERSAO_PROTOCOLO = 1
 ERRO_NA_TELA = 12           # segundos
 NAO_ENTENDI_NA_TELA = 4
+ERRO_FALADO_ATE = 90        # segundos depois do pedido
 REPETIR_ATE = 2             # quantas vezes seguidas pede para repetir e continua ouvindo
 OUVIR_CLICADO = 10          # segundos para começar a falar depois do clique
 DITADO_PARADO = 90          # segundos sem falar nada: encerra o ditado
@@ -106,7 +107,7 @@ class Cerebro:
         self.copiados = Copiados()
         self.precos: Precos | None = None
         self.tela_cheia = TelaCheia(config.get("tela_cheia") or {}, (config.get("ferramentas") or {}).get("telas") or {},
-                                    enviar, placa.apertada if placa else lambda: False)
+                                    self._tela_mudou, placa.apertada if placa else lambda: False)
         self._ferramentas = ferramentas
         self._conexoes: Any = None
         self.voz = voz
@@ -119,6 +120,7 @@ class Cerebro:
         self._mudo_depois = False       # estava no mudo e clicou para falar: volta ao mudo em seguida
         self._falando = False
         self._por_voz = False           # o último pedido veio por voz
+        self._pediu_em = float("-inf")
         self._relogios: dict[str, asyncio.TimerHandle] = {}
         self._soltas: set[asyncio.Task] = set()
         self._servicos: list[asyncio.Task] = []
@@ -375,6 +377,10 @@ class Cerebro:
             await self.parar_ditado()
             self.errar(str(e))
 
+    def _tela_mudou(self, msg: dict) -> None:
+        self.saida.so_voz = msg["ligado"]       # em tela cheia nada é escrito
+        self.servidor.transmitir(msg)
+
     async def _em_tela_cheia(self, acao: str, tela: str, senao: Callable[[], None] | None = None) -> None:
         try:
             await self.tela_cheia.fazer(acao, tela)
@@ -399,7 +405,8 @@ class Cerebro:
         if self.ditado.ligado:
             self._fazer(self.parar_ditado())
         log.info("pedido por %s, %d caracteres", "voz" if por_voz else "texto", len(texto))     # nunca o conteúdo
-        self._por_voz = por_voz
+        por_voz = por_voz or (self.tela_cheia.ligada and self.voz is not None)
+        self._por_voz, self._pediu_em = por_voz, time.monotonic()
         self._ouvir_de_novo = False
         self._pedido = {"t": "pedido", "texto": texto, "voz": por_voz}
         self.servidor.transmitir(self._pedido)      # aparece na hora, antes de o modelo começar
@@ -461,11 +468,14 @@ class Cerebro:
         except (OSError, ValueError, AttributeError):
             return True     # na dúvida, microfone fechado
 
-    def errar(self, texto: str, acao: str = "", segundos: float = ERRO_NA_TELA) -> None:
+    def errar(self, texto: str, acao: str = "", segundos: float = ERRO_NA_TELA, falar: bool = True) -> None:
         self._erro = {"t": "erro", "texto": texto, "acao": acao}
         self._erro_do_microfone = False
         self.servidor.transmitir(self._erro)
         self.estados.mudar(erro=True)
+        # Em tela cheia o erro não aparece escrito: é dito, se responde a um pedido. Sozinho, fica calado.
+        if falar and self.tela_cheia.ligada and time.monotonic() - self._pediu_em < ERRO_FALADO_ATE:
+            self.saida.dizer(texto)
         self._daqui_a("erro", segundos, self._limpar_erro)
 
     def _limpar_erro(self) -> None:
@@ -518,7 +528,7 @@ class Cerebro:
     def _confirmando(self, ligado: bool) -> None:
         self.estados.mudar(confirmar=ligado)
         if ligado and self._por_voz:
-            self.saida.dizer("Preciso da sua autorização no card.")
+            self.saida.dizer("Preciso da sua autorização. Confirme no card.")
 
     def _acabou_o_tempo(self, frase: str) -> None:
         """A pessoa pediu este aviso: aparece e é falado, menos no mudo. Não abre a janela de conversa."""
@@ -576,7 +586,7 @@ class Cerebro:
         self._fechar_janela()
         self._parou_de_ouvir()
         if motivo:
-            self.errar(motivo, segundos=NAO_ENTENDI_NA_TELA)
+            self.errar(motivo, segundos=NAO_ENTENDI_NA_TELA, falar=False)
             if self.saida.voz and not self.estados.mudo:
                 self._nao_entendidos += 1
                 self._ouvir_de_novo = self._nao_entendidos <= REPETIR_ATE
