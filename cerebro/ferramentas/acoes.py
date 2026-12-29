@@ -33,7 +33,7 @@ _SITES = {      # ditos pelo nome
     "instagram": "https://www.instagram.com/", "facebook": "https://www.facebook.com/",
     "twitter": "https://x.com/", "linkedin": "https://www.linkedin.com/", "tiktok": "https://www.tiktok.com/",
     "netflix": "https://www.netflix.com/", "twitch": "https://www.twitch.tv/", "github": "https://github.com/",
-    "claude": "https://claude.ai/", "chatgpt": "https://chatgpt.com/", "spotify": "https://open.spotify.com/",
+    "claude": "https://claude.ai/", "wikipedia": "https://pt.wikipedia.org/", "chatgpt": "https://chatgpt.com/", "spotify": "https://open.spotify.com/",
     "googlemaps": "https://www.google.com/maps", "maps": "https://www.google.com/maps",
     "googledrive": "https://drive.google.com/", "drive": "https://drive.google.com/",
     "googleagenda": "https://calendar.google.com/", "googlefotos": "https://photos.google.com/",

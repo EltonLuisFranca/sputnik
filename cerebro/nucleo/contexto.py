@@ -12,7 +12,7 @@ from cerebro.contratos import Resultado
 from cerebro.nucleo.filtro import Chamada
 
 _DIAS = ("segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo")
-CARACTERES_POR_TOKEN = 2.8      # estimativa por baixo, para português misturado com JSON e endereços
+CARACTERES_POR_TOKEN = 3.0      # medido: 3,15 nas instruções com as ferramentas, 3,06 numa página de internet
 
 
 def limite_de_contexto(modelo: dict[str, Any], maximo: str) -> int:
@@ -103,13 +103,16 @@ class Turno:
 
 
 def encolher(msgs: list[Msg], limite: int) -> None:
-    """Faz caber em `limite` caracteres, trocando os resultados de ferramenta mais antigos por um aviso."""
+    """Faz caber em `limite` caracteres, tirando dos resultados de ferramenta mais antigos. O mais novo é o que o
+    modelo precisa ler agora: perde só o que não couber."""
     sobra = sum(m.tamanho for m in msgs) - limite
-    for m in msgs:
+    resultados = [m for m in msgs if m.papel == "tool"]
+    for m in resultados:
         if sobra <= 0:
             return
-        if m.papel == "tool" and len(m.texto) > 400:
-            novo = m.texto[:300] + "\n[O resto foi retirado para caber na memória do modelo.]"
+        if len(m.texto) > 400:
+            fica = 300 if m is not resultados[-1] else max(300, len(m.texto) - sobra - 60)
+            novo = m.texto[:fica] + "\n[O resto foi retirado para caber na memória do modelo.]"
             sobra -= len(m.texto) - len(novo)
             m.texto = novo
 

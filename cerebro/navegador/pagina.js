@@ -91,14 +91,30 @@
       const dono = p.closest('p,li,td,h1,h2,h3,h4,div,section,article') || p;
       pedacos.push((dono === bloco || !pedacos.length ? ' ' : '\n') + t); bloco = dono; total += t.length;
     }
-    const alto = document.documentElement.scrollHeight;
+    const alto = document.documentElement.scrollHeight, inteiro = ler(0).trim();
     return {
       titulo: limpo(document.title, 120), endereco: location.href, itens: lista, texto: pedacos.join('').trim(),
+      inteiro: inteiro.length <= 3000 ? inteiro : '',      // curta: vai toda, para comparar sem rolar
       acima: scrollY > 40, abaixo: scrollY + innerHeight < alto - 40, senha: !!document.querySelector('input[type=password]'),
     };
   }
 
-  const ler = de => (document.querySelector('main,article,[role=main]') || document.body).innerText.replace(/\n{3,}/g, '\n\n').slice(de, de + 5500);
+  function miolo() {       // num catálogo, cada produto é um article: só vale o que está sozinho na página
+    const m = document.querySelector('main,[role=main]'), a = document.querySelectorAll('article');
+    return m && m.innerText.trim().length > 200 ? m : a.length === 1 && a[0].innerText.length > 200 ? a[0] : document.body;
+  }
+  function ler(de) {
+    const m = miolo();
+    let t = m.innerText, ate = 0;
+    for (const r of m.querySelectorAll('s,del')) {      // preço antigo, riscado: sem aviso, parece o preço
+      const v = r.innerText.trim(), onde = v ? t.indexOf(v, ate) : -1;
+      if (onde < 0) continue;
+      const novo = `(riscado: ${v})`;
+      t = t.slice(0, onde) + novo + t.slice(onde + v.length);
+      ate = onde + novo.length;
+    }
+    return t.replace(/\n{3,}/g, '\n\n').slice(de, de + 5500);
+  }
   const parecenca = () => document.readyState + location.href + (document.body?.innerText.length || 0) + document.querySelectorAll('*').length;
 
   function alvo(i) {
@@ -206,5 +222,5 @@
       o.animate([{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(1.5)', opacity: 0 }], 450).onfinish = () => o.remove();
     }
   }
-  globalThis.sputnik = { ver, ler, alvo, escolher, buscar, limpar, tocar, digitar, enter, rolar, ponteiro, parecenca };
+  globalThis.sputnik = { onde: () => location.href, ver, ler, alvo, escolher, buscar, limpar, tocar, digitar, enter, rolar, ponteiro, parecenca };
 })()

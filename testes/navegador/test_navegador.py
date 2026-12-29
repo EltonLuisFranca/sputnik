@@ -25,7 +25,7 @@ INICIO = """<title>Loja</title><h1>Bem-vindo</h1><p>Frete grátis hoje</p><p>De 
 <a href=/produto>Teclado azul</a><a href=/novo target=_blank>Outra aba</a><button style="display:none">Oculto</button>
 <select aria-label=Cor><option>Azul<option>Verde água</select><a href="http://192.168.0.1/">Roteador</a>
 <button onclick="document.title='comprado'">Comprar agora</button><button onclick="document.title='menu'">Menu</button>
-<div style="height:3000px"></div><p>Rodapé</p>"""
+<article>Livro um</article><article>Livro dois</article><div style="height:3000px"></div><p>Rodapé</p>"""
 CONTATO = """<title>Contato</title><form method=post action=/enviar><label>Nome <input name=nome></label>
 <label>Senha <input type=password name=s></label><textarea name=msg placeholder=Mensagem></textarea><button>Mandar</button></form>"""
 
@@ -109,8 +109,8 @@ async def test_navega_e_pede_licenca_so_no_que_importa(nav, site):
         await nav.usar("ler")
     assert "/busca?q=azul" in await nav.usar("escrever", endereco=url + "/", texto="azul", numero=9)      # pulou o abrir
     t = await nav.usar("abrir", endereco=url + "/")
-    assert 'campo "Pesquisar"' in t and 'link "Teclado azul"' in t and "Frete grátis" in t and "Oculto" not in t and "80" in t and "99" not in t and "rolar_baixo" in t
-    assert "Rodapé" not in t and "Rodapé" in await nav.usar("ler")
+    assert 'campo "Pesquisar"' in t and 'link "Teclado azul"' in t and "Frete grátis" in t and "Oculto" not in t and "De (riscado: R$ 99) por R$ 80" in t and "rolar_baixo" in t
+    assert "Rodapé" in t and "Rodapé" in (tudo := await nav.usar("ler")) and "Livro dois" in tudo
     assert '"Verde água"' in await nav.usar("escrever", "Cor", texto="verde agua")
     await nav.usar("clicar", "Menu")
     assert "Página: menu" in (await nav.usar("rolar_cima")) and nav.pedidos == []
