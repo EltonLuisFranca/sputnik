@@ -43,6 +43,7 @@ _SERIO = re.compile(
     r"agendar|responder|comentar|curtir|seguir|buy|checkout|order now|place order|pay|subscribe|send|post|publish|tweet|delete|remove|"
     r"confirm|authorize|allow|transfer|donate|sign up|register|create account|cancel|unsubscribe|reply|comment|book now|install|instalar|desinstalar)\b")
 _SEM_PERIGO = re.compile(r"\b(?:cookies?|filtros?|filters?|newsletter|popup|pop-up)\b")
+_CONHECIDOS = {urlsplit(u).netloc.removeprefix("www.") for u in _SITES.values()} | {"wikipedia.org", "pt.wikipedia.org"}
 _LOCAL = re.compile(r"^(?:localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.|\[)|\.(?:local|lan|home|internal)$|^[^.]+$")
 
 
@@ -142,6 +143,8 @@ class Navegador:
         if v["texto"]:
             linhas.append(f"Texto na tela:\n{v['texto']}")
         linhas.append("[Há mais página para baixo: rolar_baixo]" if v["abaixo"] else "[Fim da página]")
+        # O modelo pequeno respondia de memória, e errado, com a página certa aberta.
+        linhas.append("[Só afirme o que está escrito nesta página. Se a resposta não está aqui, use ler ou siga navegando.]")
         return Resultado("\n".join(linhas), externo=True)
 
     @staticmethod
@@ -276,7 +279,12 @@ class Navegador:
                 await self._motor.fechar()
                 return Resultado("Fechei a minha janela do navegador.")
             if not self._motor.vivo:
-                raise ErroDeFerramenta("Minha janela do navegador não está aberta. Comece com abrir.")
+                if not args.get("endereco"):
+                    raise ErroDeFerramenta("Minha janela do navegador não está aberta. Chame navegar com acao abrir e o endereco do site.")
+                aberta = await self._abrir(texto(args, "endereco", 2000))       # o modelo pulou o abrir, mas disse onde
+                if acao not in ("clicar", "escrever", "ler", "olhar"):
+                    return aberta
+                args = {**args, "numero": None}     # número de uma lista que ele ainda não tinha visto
             if acao == "clicar":
                 i, d = await self._alvo(args)
                 await self._clicar(i, d, ctx)
@@ -306,12 +314,15 @@ class Navegador:
 
     def _risco(self, args: dict[str, Any]) -> Risco:
         """Endereço que não veio da pessoa a política confirma sozinha. Outro endereço do site já aberto, não."""
-        if args.get("acao") != "abrir":
+        if args.get("acao") != "abrir" and (self._motor.vivo or not args.get("endereco")):
             return Risco.LEITURA        # clique e envio que importam são confirmados aqui dentro, com o que está na página
-        if self._motor.vivo:
-            with contextlib.suppress(ErroDeFerramenta):
-                if urlsplit(self.destino(str(args.get("endereco") or ""))).netloc == urlsplit(self._visto.get("endereco", "")).netloc:
-                    return Risco.LEITURA
+        with contextlib.suppress(ErroDeFerramenta):
+            partes = urlsplit(self.destino(str(args.get("endereco") or "")))
+            if self._motor.vivo and partes.netloc == urlsplit(self._visto.get("endereco", "")).netloc:
+                return Risco.LEITURA
+            # A entrada de um site conhecido, sem nada além do nome dele, não leva dado nenhum para fora.
+            if partes.scheme == "https" and partes.netloc.removeprefix("www.") in _CONHECIDOS and partes.path in ("", "/") and not partes.query and not partes.fragment:
+                return Risco.LEITURA
         return Risco.REVERSIVEL
 
     def ferramentas(self) -> list[Ferramenta]:

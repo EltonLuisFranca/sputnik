@@ -105,6 +105,9 @@ async def nav(request, tmp_path, monkeypatch):
 @precisa
 async def test_navega_e_pede_licenca_so_no_que_importa(nav, site):
     url, pedidos = site
+    with pytest.raises(ErroDeFerramenta, match="acao abrir"):
+        await nav.usar("ler")
+    assert "/busca?q=azul" in await nav.usar("escrever", endereco=url + "/", texto="azul", numero=9)      # pulou o abrir
     t = await nav.usar("abrir", endereco=url + "/")
     assert 'campo "Pesquisar"' in t and 'link "Teclado azul"' in t and "Frete grátis" in t and "Oculto" not in t and "80" in t and "99" not in t and "rolar_baixo" in t
     assert "Rodapé" not in t and "Rodapé" in await nav.usar("ler")
@@ -145,6 +148,19 @@ async def test_formulario_e_senha(nav, site):
     ("exemplo.com.br/a", "https://exemplo.com.br/a"), ("preço de teclado", "https://duckduckgo.com/?q=pre%C3%A7o+de+teclado")])
 def test_destino(dito, url):
     assert Navegador.destino(dito) == url
+
+
+def test_pular_o_abrir_nao_escapa_da_conferencia_do_endereco():
+    n = Navegador({"usar": "chrome"}, {})
+    assert n._risco({"acao": "escrever", "endereco": "exemplo.com", "texto": "oi"}) is Risco.REVERSIVEL
+    assert n._risco({"acao": "ler"}) is Risco.LEITURA
+
+
+def test_a_entrada_de_site_conhecido_nao_pede_licenca():
+    n = Navegador({"usar": "chrome"}, {})
+    assert n._risco({"acao": "abrir", "endereco": "wikipedia.org"}) is Risco.LEITURA
+    for e in ("wikipedia.org/x?d=segredo", "wikipedia.org?d=segredo", "wikipedia.org.exemplo.com", "wikipedia.org@exemplo.com", "exemplo.com"):
+        assert n._risco({"acao": "abrir", "endereco": e}) is Risco.REVERSIVEL, e
 
 
 def test_destino_recusa_outros_esquemas():

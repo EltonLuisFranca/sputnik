@@ -51,7 +51,9 @@ async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferrament
             chamadas = _sensatas(g.chamadas[:CHAMADAS_POR_PASSO])
             # Sem raciocinar, o modelo pequeno aceitava o primeiro resultado, mesmo vazio, como resposta.
             olhando = any(c.nome in ("investigar", "navegar") for c in chamadas)
-            julgar = {"pensar": True} if any(c.nome == "investigar" for c in chamadas) else {}
+            # Num site, pensa depois de chegar à página; o primeiro passo, abrir, é óbvio.
+            julgar = {"pensar": True} if any(c.nome == "investigar" or c.nome == "navegar" and c.argumentos.get("acao") != "abrir"
+                                             for c in chamadas) else {}
             anotar(Msg("assistant", g.texto, chamadas=chamadas))
             if ao_agir:
                 ao_agir(chamadas)
