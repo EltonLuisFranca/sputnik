@@ -119,7 +119,7 @@ class Rotina:
                     onde = "Atrasadas" if i.get("source") == "overdue" else \
                         "Hoje" if d["date"] == hoje.isoformat() else "Amanhã"
                     v = _dinheiro(i.get("amount"))
-                    tipo = "a receber" if v > 0 else "a pagar"
+                    tipo = "entrada anotada" if v > 0 else "a pagar"
                     grupos[onde].append(f"{visivel(str(i.get('description')))[:60]} ({tipo} {reais(abs(v))})")
         linhas = [f"{nome}: {'; '.join(itens[:6])}" + (f"; e mais {len(itens) - 6}" if len(itens) > 6 else "")
                   for nome, itens in grupos.items() if itens]
@@ -151,14 +151,15 @@ class Rotina:
             frases, total = await self._clientes()
             linhas.append("Clientes devem, por trabalhos prontos e não pagos (valor de agora, é este que vale para "
                           f"\"quanto o cliente me deve\"): {'; '.join(frases) or 'nada'}. Total: {reais(total)}.")
-        if self._financas.get("receber"):
+        # As duas listas podem falar do mesmo dinheiro, e o modelo as somava: a segunda só vai se pedida.
+        if self._financas.get("receber") and (args.get("previstas") is True or not linhas):
             previstas = (await self._consultar("receber")).get("transactions", [])
             itens = [f"{visivel(str(i.get('description')))[:60]} {reais(_dinheiro(i.get('amount')))} em "
                      f"{_dia(date.fromisoformat(str(i.get('date'))[:10]))}" + (" (atrasado)" if i.get("overdue") else "")
                      for i in previstas if _dinheiro(i.get("amount")) >= 1]
             linhas.append("Entradas anotadas nas finanças para os próximos 30 dias: " + ("; ".join(itens[:10]) or "nenhuma") + ".")
         if len(linhas) == 2:
-            linhas.append("As duas listas podem falar do mesmo dinheiro: nunca some uma com a outra.")
+            linhas.append("As duas listas podem falar do mesmo dinheiro: nunca some uma com a outra nem diga um total geral.")
         linhas.append("Responda só o que foi perguntado, em até 3 frases, sem inventar nada.")
         return Resultado("\n".join(linhas), externo=True)
 
@@ -236,6 +237,8 @@ class Rotina:
                     nome="a_receber",
                     descricao="Quanto a pessoa tem a receber: o que cada cliente deve e as entradas previstas. Use sempre "
                               "que ela perguntar o que tem para receber ou quanto um cliente deve.",
-                    parametros=objeto({}), executar=self.a_receber, risco=Risco.LEITURA, grupo="rotina", limite_s=45,
+                    parametros=objeto({"previstas": {"type": "boolean", "description": "true só se ela falar em salário, "
+                                       "entradas previstas ou lançamentos das finanças"}}, []),
+                    executar=self.a_receber, risco=Risco.LEITURA, grupo="rotina", limite_s=45,
                     privada=True))
         return lista

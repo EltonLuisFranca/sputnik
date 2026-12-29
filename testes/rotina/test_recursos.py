@@ -134,6 +134,7 @@ def test_a_receber_separa_clientes_de_lancamentos():
                                         "overdue": {"days_late": 9}}]}}[acao]
     r = Rotina({"financas": {"servidor": "s", "projetos": "p", "receber": "r"}}, ler)
     assert "a_receber" in {f.nome for f in r.ferramentas()}
-    dito = asyncio.run(r.a_receber({}, None)).texto
+    assert "900" not in asyncio.run(r.a_receber({}, None)).texto       # as duas juntas viravam uma soma errada
+    dito = asyncio.run(r.a_receber({"previstas": True}, None)).texto
     assert "Loja Azul R$ 2.500,00, de 3 trabalhos" in dito and "Total: R$ 2.500,00" in dito and "Parado" not in dito
     assert "R$ 900,00 em 20/12 (atrasado)" in dito and "nunca some" in dito
