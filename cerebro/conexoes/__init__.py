@@ -86,7 +86,21 @@ class Conexoes:
         await s.atualizar()
         if acao not in s.acoes or risco_da_acao(acao, s.acoes[acao]) is not Risco.LEITURA:
             raise ErroDeFerramenta(f"{servidor} não tem a consulta {acao}.")
-        resposta = await s.chamar(acao, argumentos, True)
+        return await self._resposta(s, acao, argumentos, True)
+
+    async def escrever(self, servidor: str, acao: str, argumentos: dict[str, Any]) -> Any:
+        """Gravação que o próprio assistente monta. Quem chama já decidiu se precisava confirmar."""
+        s = self._servidores.get(servidor)
+        if not s:
+            raise ErroDeFerramenta(f"O servidor {servidor} não está na configuração.")
+        await s.atualizar()
+        if acao not in s.acoes:
+            raise ErroDeFerramenta(f"{servidor} não tem a ação {acao}.")
+        return await self._resposta(s, acao, argumentos, False)
+
+    @staticmethod
+    async def _resposta(s: ServidorMCP, acao: str, argumentos: dict[str, Any], leitura: bool) -> Any:
+        servidor, resposta = s.nome, await s.chamar(acao, argumentos, leitura)
         if resposta.get("isError"):
             raise ErroDeFerramenta(f"{servidor} respondeu com erro.")
         if isinstance(resposta.get("structuredContent"), dict):

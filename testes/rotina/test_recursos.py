@@ -13,7 +13,8 @@ from cerebro.voz.texto_ouvido import tirar_nome
 
 @pytest.mark.parametrize("frase, sim", [
     ("Ó, agora você vai escrever o que eu for falando", True), ("Modo ditado", True), ("Escreve tudo que eu falar", True),
-    ("Escreve uma mensagem para a Ana", False), ("O que você falou?", False), ("Anota aí: comprar pão", False)])
+    ("Escreve uma mensagem para a Ana", False), ("O que você falou?", False), ("Anota aí: comprar pão", False),
+    ("Anota que a Ana fala inglês", False), ("Escreve pra Ana o que eu falei ontem", False)])
 def test_pedido_de_ditado(frase, sim):
     assert quer_ditar(frase) is sim
 

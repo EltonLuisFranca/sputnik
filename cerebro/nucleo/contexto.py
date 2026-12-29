@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -57,7 +58,29 @@ class Msg:
 
 
 def do_resultado(chamada: Chamada, r: Resultado) -> Msg:
-    return Msg("tool", r.texto if r.ok else f"ERRO: {r.texto}", r.externo, ferramenta=chamada.nome)
+    # O modelo pequeno lia o erro e dizia que tinha dado certo. O aviso no fim, colado na resposta dele, evita isso.
+    texto = r.texto if r.ok else f"ERRO: {r.texto}\n[A chamada falhou: não diga que deu certo. Conte à pessoa o que está " \
+                                 "escrito acima, ou faça a pergunta que falta.]"
+    return Msg("tool", texto, r.externo, ferramenta=chamada.nome)
+
+
+_ADMITE = re.compile(r"\b(?:não|nao|nenhum\w*|falt\w+|falh\w+|erro|já|ainda|desculp\w+|consegu\w+)\b|\?", re.I)
+
+
+def desmentido(msgs: list[Msg]) -> str:
+    """O que acrescentar quando as últimas chamadas falharam todas e a resposta final não conta isso."""
+    if not msgs or msgs[-1].papel != "assistant" or msgs[-1].chamadas:
+        return ""
+    resultados = []
+    for m in reversed(msgs[:-1]):
+        if m.papel != "tool":
+            break
+        resultados.append(m)
+    if not resultados or not all(m.texto.startswith("ERRO: ") for m in resultados) or _ADMITE.search(msgs[-1].texto):
+        return ""
+    ultimo = resultados[0]
+    motivo = "" if ultimo.externo else re.split(r"(?<=[.!?])\s", ultimo.texto.removeprefix("ERRO: "))[0][:200]
+    return f"Corrigindo: isso não deu certo. {motivo}".strip()
 
 
 @dataclass

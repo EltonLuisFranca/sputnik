@@ -14,7 +14,7 @@ from typing import Any
 
 from cerebro.contratos import Ferramenta, Fonte
 from cerebro.nucleo.agente import conduzir
-from cerebro.nucleo.contexto import Conversa, Msg, Turno, agora, limite_de_contexto
+from cerebro.nucleo.contexto import Conversa, Msg, Turno, agora, desmentido, limite_de_contexto
 from cerebro.nucleo.modelo import AO_VIVO, ErroDoModelo, Modelo, ServidorForaDoAr
 from cerebro.nucleo.politica import DesistiuPorFalhas, Executor, Sessao, urls_ditas
 from cerebro.nucleo.resposta import Resposta, Saida
@@ -42,6 +42,8 @@ INSTRUCOES = """Você é o Sputnik, assistente de voz no computador da pessoa. R
 
 # Entram só quando a ferramenta existe.
 SOBRE = {
+    "anotacoes": "- Falta saber quem é alguém, um gosto ou algo que a pessoa pode já ter contado: consulte anotacoes "
+                 "antes de perguntar.",
     "chamar_claude": "- Programação ou análise longa: entregue a chamar_claude, com o pedido bem detalhado, porque ele "
                      "não vê esta conversa.",
     "buscar_acao": "- Dados e serviços da própria pessoa: ache a ação com buscar_acao e depois use usar_acao.",
@@ -172,6 +174,10 @@ class Maestro:
             if not final:
                 a.agindo = False
                 self._encerrar_com(a, "Não consegui chegar a uma resposta.")
+            elif correcao := desmentido(a.turno.msgs):
+                a.resposta.separar()
+                a.resposta.acrescentar(correcao)
+                a.turno.msgs[-1].texto += " " + correcao
         except asyncio.CancelledError:
             self._fechar_turno(a, a.resposta.texto + " (interrompido pela pessoa)")
             raise

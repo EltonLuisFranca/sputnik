@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from cerebro import config as cfg
+from cerebro.anotacoes import Anotacoes
 from cerebro.contratos import ErroDeFerramenta, Ferramenta, Voz
 from cerebro.ditado import Ditado, quer_ditar
 from cerebro.ferramentas.copiados import Copiados
@@ -153,6 +154,8 @@ class Cerebro:
         todas += self.copiados.ferramentas() + self.precos.ferramentas()
         if self._conexoes:
             todas += Rotina(c, self._conexoes.ler, self.precos.novidades).ferramentas()
+            if (c.get("anotacoes") or {}).get("servidor"):
+                todas += Anotacoes(c["anotacoes"], self._conexoes.ler, self._conexoes.escrever).ferramentas()
         todas += importar("cerebro.root_cliente", "criar_ferramentas_root", {**c, **c.get("root", {})}) or []
         unicas: dict[str, Ferramenta] = {}
         for f in todas:

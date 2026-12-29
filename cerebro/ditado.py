@@ -8,9 +8,9 @@ import re
 from cerebro.ferramentas import teclado
 from cerebro.ferramentas.programas import simples
 
-_FALAR = r"(?:fal|diss|dit|diz)\w+"
+_FALAR = r"(?:falar|falo|falando|disser|digo|ditar|dito|ditando|dizer|dizendo)"
 _COMECAR = re.compile(
-    rf"\b(?:escrev|digit|anot|transcrev)\w*\b.{{0,40}}\b(?:o que|tudo|oque|conforme|enquanto|que)\b.{{0,30}}\b{_FALAR}\b"
+    rf"\b(?:escrev|digit|anot|transcrev)\w*\b.{{0,40}}\b(?:o que|tudo|oque|conforme|enquanto|que)\b.{{0,12}}\beu\b.{{0,14}}\b{_FALAR}\b"
     r"|\bmodo (?:de )?ditado\b|\b(?:comec|inici|ativ|lig|abr)\w* (?:o |um |a )?ditado\b|\b(?:quero|vou) ditar\b")
 _PARAR = re.compile(
     r"^(?P<antes>.*?)(?:\b(?:sputnik )?(?:pode |ja pode )?(?:para|parar|pare|encerra|encerrar|termina|terminar|desliga|fim)"
