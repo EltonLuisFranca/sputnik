@@ -26,9 +26,12 @@ class Placa:
         livre = self.livre()
         return livre is not None and livre < self.reserva // 2
 
-    def camadas(self, precisa_mb: int, total: int) -> int | None:
-        """Quantas camadas do modelo cabem sem mexer na folga. None: cabem todas."""
+    def camadas(self, precisa_mb: int, total: int, dele_mb: int = 0) -> int | None:
+        """Quantas camadas do modelo cabem sem mexer na folga. None: cabem todas. `dele_mb` é o que o
+        próprio modelo já ocupa."""
         livre = self.livre()
+        if livre is not None:
+            livre += dele_mb
         if livre is None or not precisa_mb or not total or livre - self.reserva >= precisa_mb:
             return None
         return max(0, (livre - self.reserva) * total // precisa_mb)

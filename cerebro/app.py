@@ -87,13 +87,15 @@ class Cerebro:
         self._arquivo_estado = pasta_estado / "nucleo.json"
         self.confirmacoes = Confirmacoes(enviar, self._confirmando)
         self.executor = Executor(self.confirmacoes, modo_root=modo_root, liberadas=config["seguranca"]["liberadas"],
-                                 corte=config["tarefas"]["corte_resultado"], mostrar=enviar)
+                                 corte=config["tarefas"]["corte_resultado"], mostrar=enviar,
+                                 acompanhar=self._acompanhar)
         folga = config["modelo"]["folga_da_placa_mb"]
         placa = Placa(folga) if folga else None
         self._ollama: Ollama | None = None
         self.vigia: Vigia | None = None
         if modelo is None:
             self._ollama = Ollama(config["modelo"], placa=placa)
+            self._ollama.ao_carregar = lambda: self._acompanhar("carregando o modelo na placa, pode demorar")
             modelo = self.vigia = Vigia(self._ollama, ao_cair=lambda m: self.errar(m, "Tentar de novo"),
                                         ao_voltar=self._modelo_voltou)
         self.saida = Saida(enviar, frases_faladas=config["conversa"]["frases_faladas"], ao_mudar=self._saida_mudou)
@@ -377,6 +379,14 @@ class Cerebro:
             await self.parar_ditado()
             self.errar(str(e))
 
+    def _acompanhar(self, linha: str) -> None:
+        """Uma linha do modo debug. Só vai para a tela, e só com ele aberto: nunca para disco ou registro."""
+        if self.tela_cheia.ligada and self.tela_cheia.debug:
+            self.servidor.transmitir({"t": "debug", "texto": linha})
+
+    def ouviu(self, texto: str, comigo: bool) -> None:
+        self._acompanhar(f"ouvi \"{texto[:200]}\"" + (", é comigo" if comigo else ", não era comigo"))
+
     def _tela_mudou(self, msg: dict) -> None:
         self.saida.so_voz = msg["ligado"]       # em tela cheia nada é escrito
         self.servidor.transmitir(msg)
@@ -583,6 +593,7 @@ class Cerebro:
             self._fazer(self.parar_ditado())
             return
         log.info("a escuta terminou sem pedido")
+        self._acompanhar("parei de escutar sem entender um pedido" + (f": {motivo}" if motivo else ""))
         self._fechar_janela()
         self._parou_de_ouvir()
         if motivo:
@@ -622,6 +633,7 @@ class Cerebro:
 
     def interrompido(self) -> None:
         """Falou por cima: a voz já está gravando a frase, e depois vem `frase` ou `desistiu`."""
+        self._acompanhar("parei de falar: ouvi voz por cima")
         self.ativou()
 
     def microfone(self, disponivel: bool, motivo: str) -> None:

@@ -207,6 +207,12 @@ async def test_abrir_programas(bancada, programas, monkeypatch):
     programas.criar("kitty")
     monkeypatch.setenv("TERMINAL", "kitty")
     assert (await lancado(bancada, programas, "htop"))[1][2] == "kitty htop"
+    # Sem atalho no menu e ouvido errado: ainda assim abre, num terminal que continua aberto.
+    programas.criar("claude")
+    for dito in ("Claude Code", "Cloud Code", "um terminal com o Claude Code"):
+        comando = (await lancado(bancada, programas, dito))[1][2]
+        assert comando.startswith("kitty ") and "/claude; exec " in comando
+    assert "claude.ai" in (await lancado(bancada, programas, "Claude"))[1][2]       # sozinho, é o site
     with pytest.raises(ErroDeFerramenta, match="Som Alto, Som Baixo"):
         await bancada.usar("abrir", {"alvo": "musica"})
     for ruim in ("sumido", "não existe", "steam://run/1", "file:///etc/passwd", ""):

@@ -51,3 +51,24 @@ async def test_solta_o_modelo_quando_a_memoria_acaba(tmp_path):
         await asyncio.sleep(0.1)
         t.cancel()
         assert bool(pedidos) is soltou and all(p["keep_alive"] == 0 for p in pedidos)
+
+
+async def test_pedido_durante_a_carga_espera_e_nao_recarrega(tmp_path):
+    """A placa cheia, no meio da carga, é o próprio modelo chegando."""
+    pedidos, carregado = [], []
+    o = montar(tmp_path, 10000, carregado, pedidos)
+    await o.verificar()
+    enviar = o._http.post
+
+    async def devagar(rota, **k):
+        if rota == "/api/generate":
+            (tmp_path / "card1/device/mem_info_vram_used").write_text(str(11500 * MB))
+            await asyncio.sleep(0.05)
+            carregado.append({"name": NOME, "size_vram": 1})
+        return await enviar(rota, **k)
+    o._http.post = devagar
+    aquecendo = asyncio.create_task(o.aquecer())
+    await asyncio.sleep(0.01)
+    await o.gerar([])
+    await aquecendo
+    assert len(pedidos) == 2 and not any("num_gpu" in p["options"] for p in pedidos)

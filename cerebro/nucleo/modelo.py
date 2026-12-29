@@ -103,6 +103,10 @@ class Ollama:
         self._c = config
         self._placa = placa
         self._camadas = self._precisa_mb = 0
+        # Fechada enquanto o modelo carrega: medir a placa nessa hora veria o próprio modelo ocupando-a, e
+        # o pedido mandaria recarregar tudo em versão reduzida.
+        self._carga = asyncio.Lock()
+        self.ao_carregar: Callable[[], None] = lambda: None
         self.nome = config["nome"]
         self._http = httpx.AsyncClient(
             base_url=config["servidor"], transport=transporte, trust_env=False,
@@ -159,6 +163,7 @@ class Ollama:
         lento, mas a tela não cai. Já carregado, nada muda: outro valor faria o servidor recarregar."""
         opcoes = {"num_ctx": self._c["contexto"]}
         if self._placa and self._precisa_mb and await self._carregado() == {}:
+            self.ao_carregar()
             camadas = self._placa.camadas(self._precisa_mb, self._camadas)
             if camadas is not None:
                 log.warning("pouca memória de vídeo: %d de %d camadas na placa", camadas, self._camadas)
@@ -180,9 +185,17 @@ class Ollama:
     async def aquecer(self) -> None:
         """Carrega o modelo antes do primeiro pedido, com o mesmo contexto que será usado."""
         try:
-            await self._http.post("/api/generate", json={
-                "model": self.nome, "keep_alive": self._c["manter_carregado"],
-                "options": await self._opcoes()})
+            async with self._carga:
+                atual = await self._carregado() or {}
+                na_placa = atual.get("size_vram", 0)
+                if self._placa and na_placa < atual.get("size", 0) \
+                        and self._placa.camadas(self._precisa_mb, self._camadas, na_placa // MB) is None:
+                    # Ficou em parte no processador de quando faltou memória, e agora cabe inteiro.
+                    await self._http.post("/api/generate", json={"model": self.nome, "keep_alive": 0})
+                    await asyncio.sleep(3)
+                await self._http.post("/api/generate", json={
+                    "model": self.nome, "keep_alive": self._c["manter_carregado"],
+                    "options": await self._opcoes()})
         except httpx.HTTPError:
             pass        # quem percebe a queda é o próximo pedido ou a vigia
 
@@ -191,7 +204,6 @@ class Ollama:
         if self._capacidades is None:
             await self.verificar()
         corpo = self._corpo(mensagens, ferramentas, prioridade)
-        corpo["options"].update(await self._opcoes())
         nomes = [f.nome for f in ferramentas]
         if prioridade == AO_VIVO:
             async with self._fila.vaga(prioridade):
@@ -232,6 +244,11 @@ class Ollama:
         return corpo
 
     async def _pedir(self, corpo: dict, nomes: list[str], ao_texto: Callable[[str], None] | None) -> Geracao:
+        if self._carga.locked():
+            self.ao_carregar()
+        async with self._carga:
+            corpo["options"].pop("num_gpu", None)
+            corpo["options"].update(await self._opcoes())
         separador = Separador(nomes)
         g = Geracao()
 

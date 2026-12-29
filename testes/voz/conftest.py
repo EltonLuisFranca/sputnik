@@ -67,7 +67,7 @@ class Ouvinte:
         return lambda *a: self.avisos.append((nome, *a))
 
     def nomes(self) -> list[str]:
-        return [a[0] for a in self.avisos if a[0] not in ("onda", "percebeu")]
+        return [a[0] for a in self.avisos if a[0] not in ("onda", "percebeu", "ouviu")]
 
     def de(self, nome: str) -> list[tuple]:
         return [a[1:] for a in self.avisos if a[0] == nome]

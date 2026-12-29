@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import secrets
+import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import asynccontextmanager
@@ -150,7 +151,10 @@ class DesistiuPorFalhas(Exception):
 class Executor:
     def __init__(self, confirmacoes: Confirmacoes, *, modo_root: Callable[[], str] = lambda: "senha",
                  liberadas: Iterable[str] = (), corte: int = 6000,
-                 mostrar: Callable[[dict[str, Any]], None] = lambda msg: None):
+                 mostrar: Callable[[dict[str, Any]], None] = lambda msg: None,
+                 acompanhar: Callable[[str], None] = lambda linha: None):
+        """`acompanhar` recebe uma linha por uso de ferramenta, para o modo debug. Não vai para o registro."""
+        self._acompanhar = acompanhar
         self._confirmacoes = confirmacoes
         self._modo_root = modo_root
         self._liberadas = frozenset(liberadas) - NUNCA_LIBERADAS
@@ -184,6 +188,9 @@ class Executor:
 
     async def executar(self, oferecidas: Sequence[Ferramenta], chamada: Chamada, sessao: Sessao) -> Resultado:
         """Roda uma chamada do modelo. Só levanta CancelledError ou DesistiuPorFalhas."""
+        args = ", ".join(f"{k}: {v}" for k, v in chamada.argumentos.items())
+        self._acompanhar(f"usando {chamada.nome}" + (f" ({cortar(args, 160)})" if args else ""))
+        inicio = time.monotonic()
         f = next((x for x in oferecidas if x.nome == chamada.nome), None)
         if f is None:
             nomes = ", ".join(x.nome for x in oferecidas)
@@ -193,6 +200,8 @@ class Executor:
         else:
             r = await self._autorizar_e_rodar(f, chamada.argumentos, sessao)
         r = replace(r, texto=cortar(r.texto, self._corte))
+        self._acompanhar(f"{chamada.nome}: " + ("pronto" if r.ok else f"não deu, {cortar(r.texto, 200)}")
+                         + f" ({time.monotonic() - inicio:.1f} s)".replace(".", ","))
         if not r.ok:
             self._contar_falha(chamada, r.texto, sessao)
         return r

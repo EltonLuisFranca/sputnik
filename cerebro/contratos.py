@@ -89,6 +89,7 @@ class OuvinteVoz(Protocol):
     def onda(self, bandas: list[float], voz: bool) -> None: ...
     def percebeu(self, falando: bool) -> None: ...       # voz antes da ativação
     def ativou(self) -> None: ...                        # palavra de ativação ou tecla
+    def ouviu(self, texto: str, comigo: bool) -> None: ...  # o que entendeu ao procurar o nome; só para o debug
     def parcial(self, texto: str) -> None: ...
     def frase(self, texto: str) -> None: ...             # fala completa, sem a palavra de ativação
     # Ativou e ninguém falou, ou nada confiável. Com motivo quando a pessoa chamou de propósito.

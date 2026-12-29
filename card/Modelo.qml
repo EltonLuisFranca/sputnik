@@ -9,6 +9,8 @@ Scope {
     property bool mudo: false
     property bool ditando: false        // o que a pessoa fala está sendo escrito no programa em uso
     property bool telaCheia: false
+    property bool debug: false          // mostra embaixo, em tela cheia, o que está acontecendo
+    property alias passos: listaPassos  // as últimas linhas do debug: {hora, texto}
     property string telaCheiaEm: ""     // monitor; vazio: o do card
     property bool janela: false         // dá para falar sem chamar
     property var bandas: []
@@ -38,6 +40,7 @@ Scope {
 
     ListModel { id: listaTarefas }
     ListModel { id: listaRelogios }
+    ListModel { id: listaPassos }
 
     function receberTexto(linha) {
         let msg;
@@ -72,7 +75,15 @@ Scope {
             break;
         case "tela_cheia":
             telaCheiaEm = String(msg.tela || "");
+            debug = !!msg.debug;
             telaCheia = !!msg.ligado;
+            if (!telaCheia || !debug)
+                listaPassos.clear();
+            break;
+        case "debug":
+            listaPassos.append({ hora: Qt.formatTime(new Date(), "hh:mm:ss"), texto: String(msg.texto || "") });
+            if (listaPassos.count > 6)
+                listaPassos.remove(0);
             break;
         case "volume":
             volume = { de: limitar(msg.de), para: limitar(msg.para), mudo: !!msg.mudo };

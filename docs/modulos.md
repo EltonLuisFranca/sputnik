@@ -134,3 +134,8 @@ Se todas as últimas chamadas falham e a resposta do modelo não conta isso, `de
 - Para ver sem abrir janela nem usar a placa de vídeo: `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=rhi LIBGL_ALWAYS_SOFTWARE=1` e `grabToImage`.
 - A conversa é só por voz: nada é escrito, a resposta é falada inteira e o card some. Ele só volta para pedir uma autorização, que nunca vale por voz. Clicar na figura escuta uma fala, mesmo no mudo.
 - Não abre se a memória de vídeo estiver no fim. Fechado, a cena é destruída.
+- Modo debug (`[tela_cheia] debug = true`, ou "liga/tira o modo debug" com a tela aberta): um painel embaixo mostra o estado e há quanto tempo, a transcrição enquanto a pessoa fala, o que foi entendido, cada ferramenta usada e a resposta (`card/Debug.qml`). As linhas chegam por `{"t": "debug", "texto": "..."}`, só com o modo aberto, e nunca vão para disco ou registro. Inclui o que o microfone ouviu ao procurar o nome.
+
+## Programas de terminal
+
+"Abre o Claude Code" abre um terminal com ele, que continua aberto depois. A lista é fechada (`_DE_TERMINAL` em `cerebro/ferramentas/programas.py`): abrir qualquer comando pelo nome deixaria um engano da transcrição desligar o computador. "Abre a pasta X com o Claude Code" começa naquela pasta.

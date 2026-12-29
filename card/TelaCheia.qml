@@ -69,10 +69,17 @@ Scope {
                 text: "As partículas ainda não foram compiladas.\nRode sistema/compilar-particulas."
             }
 
-            // Aqui a conversa é só por voz: nada é escrito. Clicar na figura é o jeito de falar sem chamar.
+            // Aqui a conversa é só por voz: nada é escrito, a não ser no modo debug. Clicar na figura é o jeito de falar sem chamar.
             MouseArea {
                 anchors.fill: parent
                 onClicked: raiz.modelo.enviar({ t: "ouvir" })
+            }
+
+            Loader {
+                active: raiz.modelo.debug && raiz.quer
+                anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 28 * palco.escala }
+                width: Math.min(parent.width * 0.92, 1240 * palco.escala)
+                sourceComponent: Debug { modelo: raiz.modelo; escala: palco.escala; alturaMaxima: palco.height * 0.36 }
             }
 
             // ── fechar ──

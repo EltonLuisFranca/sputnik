@@ -14,7 +14,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import signal
 import time
 import uuid
@@ -29,6 +28,7 @@ from cerebro.contratos import (
     Resultado,
     Risco,
 )
+from cerebro.ferramentas.programas import achar_comando
 
 log = logging.getLogger(__name__)
 
@@ -203,20 +203,9 @@ class ClaudeCode:
     # --- processo ---------------------------------------------------------------------------
 
     def _achar_executavel(self) -> str:
-        # O serviço do usuário não herda o PATH do terminal, daí os lugares comuns de instalação.
         candidatos = [self._executavel and str(Path(self._executavel).expanduser())]
         if not self._executavel:
-            candidatos = [
-                shutil.which("claude"),
-                _HOME / ".local/bin/claude",
-                _HOME / ".claude/local/claude",
-                *sorted(
-                    [*_HOME.glob(".config/nvm/versions/node/*/bin/claude"),
-                     *_HOME.glob(".nvm/versions/node/*/bin/claude")],
-                    key=lambda p: p.stat().st_mtime, reverse=True,
-                ),
-                "/usr/local/bin/claude",
-            ]
+            candidatos = [achar_comando("claude")]
         for c in candidatos:
             if c and os.access(c, os.X_OK):
                 return str(c)

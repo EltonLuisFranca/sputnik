@@ -284,6 +284,8 @@ class Escuta:
                 log.info("procurei o nome em %.1f s de fala: %s (%.2f%s), confiança %.2f",
                          len(audio) / TAXA, "achei" if achou else "é uma ordem" if ordem else "não achei", semelhanca,
                          f' "{palavra}"' if semelhanca >= 0.6 else "", r.confianca)
+                if r.texto.strip():
+                    self._avisar("ouviu", r.texto.strip(), achou or ordem)
                 if achou or ordem:
                     self._repouso()
                     self._chamado = self._ativou = achou

@@ -20,7 +20,7 @@ from .comum import cortar, objeto, opcao, texto, visivel
 from .internet import mesma_url
 from .janelas import Janela, Tela, abertas, achar_tela, do_programa, focar, mover
 from .processos import rodar
-from .programas import _NAVEGADOR, Programa, junto, procurar_programa, programa_do_apelido, simples
+from .programas import _NAVEGADOR, Programa, junto, procurar_programa, programa_de_terminal, programa_do_apelido, simples
 from .rede import conferir_url
 
 # Abrir um destes executaria código. Arquivo baixado nunca é executado.
@@ -43,13 +43,13 @@ _SESSAO = ("WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYP
            "HYPRLAND_INSTANCE_SIGNATURE", "XDG_DATA_DIRS", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "PATH")
 
 
-async def _lancar(comando: list[str], nome: str) -> None:
+async def _lancar(comando: list[str], nome: str, pasta: Path | None = None) -> None:
     """Serviço transitório do usuário: fora do grupo do cérebro, sobrevive quando ele reinicia."""
     unidade = f"sputnik-app-{re.sub(r'[^A-Za-z0-9]+', '-', nome)[:40].strip('-') or 'alvo'}-{uuid.uuid4().hex[:8]}"
     ambiente = [f"--setenv={v}" for v in _SESSAO if os.environ.get(v)]
     saida = await rodar(
         ["systemd-run", "--user", "--quiet", "--collect", f"--unit={unidade}", "--slice=app.slice",
-         "--property=Type=exec", "--property=ExitType=cgroup", f"--working-directory={Path.home()}",
+         "--property=Type=exec", "--property=ExitType=cgroup", f"--working-directory={pasta or Path.home()}",
          "--description=Aberto pelo Sputnik", *ambiente, "--", *comando],
         limite_s=10)
     if saida.codigo:
@@ -74,21 +74,22 @@ class Plano:
     comando: list[str]
     programa: Programa | None = None        # de quem é a janela em que vai aparecer
     dentro: bool = False                    # abre algo num programa, que pode já estar aberto
+    pasta: Path | None = None               # onde começa; vazio: a pasta pessoal
 
 
-def _do_programa(programa: Programa) -> Plano:
+def _do_programa(programa: Programa, pasta: Path | None = None) -> Plano:
     comando = list(programa.comando)
     if programa.terminal:
         terminal = next((t for t in (os.environ.get("TERMINAL", ""), *_TERMINAIS) if t and shutil.which(t)), None)
         if not terminal:
             raise ErroDeFerramenta(f"{programa.nome} precisa de um terminal, e não achei nenhum.")
         comando = [terminal, *([] if Path(terminal).name in ("kitty", "foot") else ["-e"]), *comando]
-    return Plano(programa.nome, comando, programa)
+    return Plano(programa.nome, comando, programa, pasta=pasta)
 
 
 async def _executar_plano(plano: Plano, tela: Tela | None) -> Resultado:
     antes = await abertas()
-    await _lancar(plano.comando, plano.nome)
+    await _lancar(plano.comando, plano.nome, plano.pasta)
     if antes is None:
         return Resultado(f"Mandei abrir {plano.nome}.")
     existentes = do_programa(antes, plano.programa) if plano.programa else []
@@ -147,7 +148,12 @@ async def _planejar(alvo: str, com: Programa | None, ctx: Contexto) -> Plano:
             if nome and (programa := procurar_programa(nome)[0]):
                 return _do_programa(programa)
     if not alvo.startswith(("/", "~")):
+        # "Claude" sozinho é o site; com "Code", ou pedindo um terminal, é o programa.
+        pelo_terminal = com is not None and "terminal" in com.assuntos
         programa, parecidos = procurar_programa(alvo)
+        do_menu = programa and programa.visivel and junto(apelido) in {junto(n) for n in programa.nomes}
+        if not do_menu and (pelo_terminal or junto(apelido) not in _SITES) and (certo := programa_de_terminal(alvo)):
+            return _do_programa(certo)
         site = _SITES.get(junto(re.sub(r"^(?:o |a )?(?:site )?(?:do |da |de )?", "", apelido)))
         instalado = programa and junto(apelido) in {junto(n) for n in programa.nomes}
         if site and (com or not instalado):
@@ -160,6 +166,8 @@ async def _planejar(alvo: str, com: Programa | None, ctx: Contexto) -> Plano:
     if os.path.exists(caminho):
         if os.path.isfile(caminho) and _executavel(caminho):
             raise ErroDeFerramenta("Esse arquivo é um programa. Não executo arquivos por aqui.")
+        if com and com.terminal and caminho.is_dir():
+            return _do_programa(com, caminho)
         if com and not com.terminal:
             return Plano(caminho.name, [*com.comando, str(caminho)], com, dentro=True)
         return Plano(caminho.name, ["xdg-open", str(caminho)])
@@ -173,7 +181,7 @@ async def _abrir(args: dict[str, Any], ctx: Contexto, apelidos: dict[str, Any]) 
     alvo = texto(args, "alvo", 2048).strip()
     com, tela = None, None
     if pedido := texto(args, "com", 200, padrao="").strip():
-        com = await programa_do_apelido(simples(pedido)) or procurar_programa(pedido)[0]
+        com = await programa_do_apelido(simples(pedido)) or programa_de_terminal(pedido) or procurar_programa(pedido)[0]
         if not com:
             raise ErroDeFerramenta(f"Não achei o programa \"{pedido[:80]}\".")
     if pedido := texto(args, "tela", 100, padrao="").strip():
@@ -203,8 +211,8 @@ def criar(config: dict[str, Any]) -> list[Ferramenta]:
     return [
         Ferramenta(
             nome="abrir",
-            descricao="Abre na tela um programa, arquivo, pasta ou site. Use quando a pessoa disser "
-                      "\"abre...\". Não fecha nada: para fechar, use janela.",
+            descricao="Abre na tela um programa (também os de terminal, como Claude Code), arquivo, pasta ou site. "
+                      "Use quando a pessoa disser \"abre...\". Para fechar, use janela.",
             parametros=objeto({
                 "alvo": {"type": "string", "description": "Programa, pasta, arquivo ou site, como a pessoa disse. "
                                                           "\"navegador\" só se ela não disser qual"},

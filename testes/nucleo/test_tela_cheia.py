@@ -47,3 +47,13 @@ async def test_nao_abre_sem_memoria_de_video():
     with pytest.raises(ErroDeFerramenta, match="memória"):
         await t.fazer("abrir")
     assert not t.ligada
+
+
+async def test_modo_debug_liga_e_desliga():
+    ditas: list = []
+    t = TelaCheia({"debug": True}, {}, ditas.append)
+    assert t.mensagem()["debug"] and entender("tira o modo debug", False) is None
+    await t.fazer("abrir")
+    await t.fazer(*entender("Tira o modo debug.", True))
+    await t.fazer(*entender("liga o debug", True))
+    assert [m["debug"] for m in ditas] == [True, False, True] and t.ligada

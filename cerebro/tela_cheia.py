@@ -13,6 +13,8 @@ from cerebro.ferramentas.comum import objeto, opcao, texto
 from cerebro.ferramentas.programas import simples
 
 ACOES = ("abrir", "fechar", "mover")
+_DEBUG = re.compile(r"^(?:(?P<liga>lig\w+|ativ\w+|mostr\w+|abr\w+|coloc\w+)|(?:tir\w+|deslig\w+|desativ\w+|escond\w+|fech\w+|sai\w*))"
+                    r" (?:(?:o|a|do|de|no|em) )*(?:modo (?:de )?)?(?:debug|debugue|de bug|debag|depuracao)$")
 
 # "Coloca em tela cheia" quase sempre fala do vídeo ou da janela em uso: só vale aqui quando a pessoa diz
 # "modo" ou usa um verbo que não cabe a outro programa. O resto fica com o modelo.
@@ -37,6 +39,8 @@ def entender(pedido: str, ligada: bool) -> tuple[str, str] | None:
     t = " ".join(_ENFEITE.sub(" ", " ".join(re.findall(r"\w+", simples(pedido)))).split())
     if m := _ABRIR.match(t):
         return "abrir", m["tela"] or m["outra"] or ""
+    if ligada and (m := _DEBUG.match(t)):
+        return "debug", "sim" if m["liga"] else ""
     if ligada and _FECHAR.match(t):
         return "fechar", ""
     if ligada and (m := _MOVER.match(t)):
@@ -51,12 +55,15 @@ class TelaCheia:
         self._padrao = str(config.get("tela") or "")        # vazio: onde o card estiver
         self._apelidos, self._transmitir, self._apertada = apelidos, transmitir, apertada
         self.ligada, self.tela = False, ""
+        self.debug = config.get("debug") is True            # mostra embaixo o que está acontecendo
 
     def mensagem(self) -> dict[str, Any]:
-        return {"t": "tela_cheia", "ligado": self.ligada, "tela": self.tela}
+        return {"t": "tela_cheia", "ligado": self.ligada, "tela": self.tela, "debug": self.debug}
 
     async def fazer(self, acao: str, tela: str = "") -> str:
-        if acao == "fechar":
+        if acao == "debug":
+            self.debug = bool(tela)
+        elif acao == "fechar":
             if not self.ligada:
                 return "O modo tela cheia já está fechado."
             self.ligada = False

@@ -5,8 +5,10 @@ from __future__ import annotations
 import configparser
 import difflib
 import os
+import pwd
 import re
 import shlex
+import shutil
 import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -98,6 +100,48 @@ def procurar_programa(nome: str) -> tuple[Programa | None, list[str]]:
         if sem and sem != alvo:
             achado = _melhor_programa(sem)
     return achado
+
+
+# Programas que vivem no terminal e não têm atalho no menu. Lista fechada: abrir "qualquer comando" pelo
+# nome deixaria um engano da transcrição desligar o computador.
+_DE_TERMINAL = {
+    "claude": ("Claude Code", "claude code", "claude"), "codex": ("Codex", "codex"), "opencode": ("OpenCode", "opencode"),
+    "gemini": ("Gemini CLI", "gemini cli"), "htop": ("htop", "htop"), "btop": ("btop", "btop"), "nvtop": ("nvtop", "nvtop"),
+    "nvim": ("Neovim", "neovim", "nvim"), "lazygit": ("lazygit", "lazygit"), "lazydocker": ("lazydocker", "lazydocker"),
+    "yazi": ("yazi", "yazi"), "ncdu": ("ncdu", "ncdu"), "cmatrix": ("cmatrix", "cmatrix"),
+}
+_NUM_TERMINAL = re.compile(r"^(?:(?:um|uma|o|a|novo|nova) )*(?:terminal|janela|aba)(?: (?:com|do|de|no|na|rodando|para|o|a|um|uma))+ "
+                           r"|(?: (?:no|em|num|nesse|neste|dentro do))+(?: um| novo)* terminal(?: novo)?$")
+
+
+def achar_comando(nome: str) -> str | None:
+    """O serviço do usuário não herda o PATH do terminal, daí os lugares comuns de instalação."""
+    casa = Path.home()
+    if achado := shutil.which(nome):
+        return achado
+    versoes = [*casa.glob(f".config/nvm/versions/node/*/bin/{nome}"), *casa.glob(f".nvm/versions/node/*/bin/{nome}")]
+    lugares = [*sorted(versoes, key=lambda p: p.stat().st_mtime, reverse=True),
+               *(casa / p / nome for p in (".local/bin", ".claude/local", ".cargo/bin", ".bun/bin", "go/bin", ".npm-global/bin"))]
+    return next((str(p) for p in lugares if os.access(p, os.X_OK)), None)
+
+
+def programa_de_terminal(pedido: str) -> Programa | None:
+    """"Claude Code", "um terminal com o Claude Code": abre num terminal, que continua aberto depois."""
+    alvo = junto(_NUM_TERMINAL.sub("", " ".join(simples(pedido).split())))
+    if len(alvo) < 4:
+        return None
+    notas = [(difflib.SequenceMatcher(None, alvo, junto(n)).ratio(), comando, nomes[0])
+             for comando, nomes in _DE_TERMINAL.items() for n in nomes[1:]]
+    nota, comando, nome = max(notas)
+    # "Cloud Code" é como a transcrição ouve "Claude Code"; em nome curto, só o exato.
+    if nota < (0.82 if len(alvo) > 7 else 1):
+        return None
+    if not (caminho := achar_comando(comando)):
+        return None
+    # Pelo shell da pessoa, para ter o mesmo ambiente de quando ela mesma abre.
+    shell = pwd.getpwuid(os.getuid()).pw_shell or "/bin/bash"
+    return Programa(comando, nome, (shell, "-ic", f"{shlex.quote(caminho)}; exec {shlex.quote(shell)} -i"), True,
+                    frozenset({comando}), frozenset())
 
 
 def _melhor_programa(alvo: str) -> tuple[Programa | None, list[str]]:
