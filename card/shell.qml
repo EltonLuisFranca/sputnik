@@ -37,8 +37,12 @@ ShellRoot {
             property string corCalendario: "#3f7cf4"
             property string corNotificacoes: "#8b5cf6"
             property string comandoMusica: "spotify"
+            property var paginas: []            // extras: [{ nome, arquivo, icone, cor, modulo }]
         }
     }
+
+    readonly property var extras: (config.paginas || []).filter(p => p && p.nome && p.arquivo)
+        .map(p => Object.assign({}, p, { arquivo: String(p.arquivo).replace(/^~(?=\/)/, Quickshell.env("HOME")) }))
 
     // ── posição do card, por monitor ──
     FileView {
@@ -184,7 +188,8 @@ ShellRoot {
         }
         // Clicou num módulo da barra: abre a página dele no monitor do clique, ou fecha se ela já estava lá.
         function barra(modulo: string): void {
-            const pagina = { "custom-media": "musica", "custom-macdate": "calendario", clock: "calendario",
+            const extra = raiz.extras.find(e => e.modulo === modulo);
+            const pagina = extra ? extra.nome : { "custom-media": "musica", "custom-macdate": "calendario", clock: "calendario",
                 "custom-notifications": "notificacoes" }[modulo] || "sputnik";
             const mudou = raiz.irParaOMouse();
             mouse.acordar();
@@ -285,6 +290,7 @@ ShellRoot {
                 arquivoPosicao.writeAdapter();
             }
             comandoMusica: config.comandoMusica
+            extras: raiz.extras
             telaOcupada: !!raiz.espaco && raiz.espaco.hasFullscreen
             areaL: janela.width
             areaA: janela.height

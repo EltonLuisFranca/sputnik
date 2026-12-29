@@ -24,6 +24,7 @@ Rectangle {
     property color corCalendario: "#3f7cf4"
     property color corNotificacoes: "#8b5cf6"
     property alias notificacoes: notificacoes
+    property var extras: []           // páginas da própria pessoa: [{ nome, arquivo, icone, cor }]. Veja docs/03-arquitetura.md
     property string comandoMusica: "spotify"
     property point ponteiro           // posição do mouse na superfície
 
@@ -89,7 +90,9 @@ Rectangle {
     readonly property int larguraIlha: Math.max(620, larguraBarra + 24)
     readonly property int larguraRosto: larguraIlha - 436
     property string aba: "sputnik"          // ou uma das páginas
-    readonly property var paginas: ["musica", "calendario", "notificacoes"]
+    readonly property var paginas: ["musica", "calendario", "notificacoes"].concat(extras.map(e => e.nome))
+    readonly property int qualExtra: extras.findIndex(e => e.nome === vista)
+    readonly property var vistaExtra: qualExtra >= 0 && qualExtra < vistasExtras.count ? vistasExtras.itemAt(qualExtra) : null
     readonly property bool pagina: paginas.indexOf(vista) >= 0
     readonly property bool naBarra: ilha && (vista === "ouvindo" ? !modelo.parcial && !modelo.ditando
         : ["repouso", "mudo", "percebeu", "pensando", "trabalhando", "relogio"].indexOf(vista) >= 0)
@@ -121,6 +124,8 @@ Rectangle {
         const m = medida;
         if (!ilha)
             return m;
+        if (vistaExtra)
+            return [vistaExtra.largura, cabeca + moldura + vistaExtra.altura];
         if (!compacta)
             return [larguraIlha, cabeca + moldura + (vista === "musica" ? 168 : vista === "calendario" ? 220
                 : vista === "notificacoes" ? notificacoes.alturaIdeal : Math.max(176, m[1]))];
@@ -369,7 +374,8 @@ Rectangle {
         // Fechando, fica a cor que estava.
         Binding on tom {
             when: !card.naBarra
-            value: ({ musica: musica.cor, calendario: card.corCalendario, notificacoes: card.corNotificacoes })[card.vista] || card.corIlha
+            value: ({ musica: musica.cor, calendario: card.corCalendario, notificacoes: card.corNotificacoes })[card.vista]
+                || (card.qualExtra >= 0 && card.extras[card.qualExtra].cor) || card.corIlha
             restoreMode: Binding.RestoreNone
         }
         anchors.fill: quadro
@@ -512,6 +518,15 @@ Rectangle {
                         opacity: botaoAba.atual ? 1 : 0.6
                         font.pixelSize: 14
                     }
+                    Text {
+                        readonly property var extra: card.extras.find(e => e.nome === botaoAba.modelData)
+                        anchors.centerIn: parent
+                        visible: !!extra
+                        text: extra ? extra.icone || "•" : ""
+                        color: "white"
+                        opacity: botaoAba.atual ? 1 : 0.6
+                        font { family: "monospace"; pixelSize: 15 }
+                    }
                     Rectangle {     // uma folhinha
                         anchors.centerIn: parent
                         visible: botaoAba.modelData === "calendario"
@@ -623,6 +638,41 @@ Rectangle {
             ativa: vistaNotificacoes.ativa
             entrada: vistaNotificacoes.entrada
             cor: card.corNotificacoes
+        }
+    }
+
+    // ── páginas da própria pessoa ──
+    Repeater {
+        id: vistasExtras
+        model: card.extras
+        Vista {
+            id: vistaDela
+            required property var modelData
+            readonly property real altura: paginaDela.item ? paginaDela.item.alturaIdeal || 200 : 100
+            readonly property real largura: Math.max(card.larguraIlha, paginaDela.item ? paginaDela.item.larguraIdeal || 0 : 0)
+            ativa: card.vista === modelData.nome
+            reduzir: card.reduzir
+            anchors.fill: undefined
+            y: card.cabeca
+            width: largura
+            height: altura
+            Loader {
+                id: paginaDela
+                anchors.fill: parent
+                source: "file://" + vistaDela.modelData.arquivo
+                onLoaded: {
+                    item.card = card;
+                    item.ativa = Qt.binding(() => vistaDela.ativa);
+                    item.entrada = Qt.binding(() => vistaDela.entrada);
+                }
+            }
+            Text {
+                anchors.centerIn: parent
+                visible: paginaDela.status === Loader.Error
+                text: "Esta página tem um erro. Veja o registro do card."
+                color: "white"
+                font { family: card.fonte; pixelSize: 13 }
+            }
         }
     }
 

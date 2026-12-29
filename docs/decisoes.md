@@ -102,6 +102,8 @@ Ele também anima o ícone da música (`custom/media`) enquanto toca: três barr
 
 **Notificações na ilha:** quem as recebe continua sendo o mako; a ilha só lê, por `makoctl`, quando ele avisa no D-Bus que algo mudou. O mako não apaga o histórico nem diz a hora de cada uma: o que a pessoa limpou fica em `~/.local/state/sputnik/card.json`, preso àquela execução do mako (ele recomeça a numerar), e as que chegaram antes do card ficam sem hora. O corpo vira texto puro, porque uma imagem na marcação seria baixada da internet.
 
+**Páginas extras (29/12/2026):** o usuário quis a central de controle dele (rede, VPN, webcam, medidores) e o painel do Docker com a cara da ilha. Eles dependem de programas e scripts só dele, então as páginas moram na pasta de configuração, e o card só aprendeu a carregar páginas de fora (`03`).
+
 ## Pesquisa que alguém parou (29/12/2026)
 
 `docker stop` em todos os contêineres deixou o SearXNG desligado por horas: `unless-stopped` não religa o que foi parado à mão. Agora a primeira pesquisa que encontra a porta fechada liga o contêiner do Sputnik (só ele, e só no endereço padrão) e continua.

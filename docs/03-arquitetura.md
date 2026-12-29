@@ -110,6 +110,24 @@ sputnik/
   docs/
 ```
 
+## Páginas da própria pessoa
+
+A ilha da barra aceita abas extras, que ficam fora do projeto. Em `~/.config/sputnik/card.json`:
+
+```json
+"paginas": [
+    { "nome": "central", "arquivo": "~/.config/sputnik/paginas/Central.qml",
+      "icone": "󰔡", "cor": "#1fa2b8", "modulo": "custom-controlcenter" }
+]
+```
+
+`modulo` é o nome do módulo da Waybar que abre a página: o clique dele chama `sistema/barra-waybar abrir <modulo>`. O arquivo é um QML do Quickshell cujo item principal declara:
+
+- `property var card`, `property bool ativa` e `property real entrada`: o card preenche. `entrada` vai de 0 a 1 enquanto a página aparece;
+- `alturaIdeal` e, se quiser, `larguraIdeal`: o tamanho do conteúdo, e a ilha acompanha.
+
+A página roda dentro do card, com os poderes dele: só use arquivo seu. Se ela tiver um erro, a aba diz isso e o resto continua.
+
 ## Quando algo falta
 
 | Situação | Comportamento |
