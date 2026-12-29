@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -12,8 +13,10 @@ from typing import Any
 
 from cerebro.contratos import Contexto, ErroDeFerramenta, Ferramenta, Resultado, Risco
 
+from .acoes import lancar
 from .comum import inteiro, objeto, opcao, tamanho
 from .processos import rodar
+from .programas import procurar_programa
 
 _DIAS = ("segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado",
          "domingo")
@@ -138,29 +141,84 @@ async def _volume() -> str:
     return f"Volume em {valor}%{', no mudo' if mudo else ''}."
 
 
-async def _tocador(*argumentos: str) -> str:
-    saida = await rodar(["playerctl", *argumentos], limite_s=5)
-    if saida.codigo:
-        raise ErroDeFerramenta("Nenhum programa de música ou vídeo está aberto."
-                               if "No player" in saida.texto else "O programa não aceitou o comando.")
-    return saida.texto.strip()
-
-
-_REPRODUCAO = {"tocar": ("play", "Tocando."), "pausar": ("pause", "Pausado."),
-               "proxima": ("next", "Fui para a próxima."), "anterior": ("previous", "Voltei para a anterior.")}
+_REPRODUCAO = {"tocar": "play", "pausar": "pause", "proxima": "next", "anterior": "previous"}
+_FRASES = {"tocar": "Tocando", "pausar": "Pausado", "proxima": "Fui para a próxima", "anterior": "Voltei para a anterior"}
 _MIDIA = ("aumentar_volume", "diminuir_volume", "definir_volume", "mudo", "tirar_mudo",
           *_REPRODUCAO, "situacao")
+_NAVEGADORES = ("firefox", "chromium", "chrome", "google-chrome", "brave", "zen", "librewolf", "vivaldi", "opera", "edge",
+                "plasma-browser-integration")
+
+
+async def _tocadores() -> list[tuple[str, bool]]:
+    """Os programas que tocam algo e se estão tocando, com o melhor de cada tipo primeiro."""
+    saida = await rodar(["playerctl", "-a", "status", "--format", "{{playerInstance}} {{status}}"], limite_s=5)
+    if saida.codigo and "No player" not in saida.texto:
+        raise ErroDeFerramenta("O controle de música não respondeu.")
+    pares = [linha.rsplit(" ", 1) for linha in saida.texto.splitlines() if " " in linha and not saida.codigo]
+    lista = [(nome, situacao == "Playing") for nome, situacao in pares]
+    return sorted(lista, key=lambda t: (not t[1], _do_navegador(t[0]), not t[0].startswith("spotify")))
+
+
+def _do_navegador(nome: str) -> bool:
+    return nome.lower().startswith(_NAVEGADORES)
+
+
+async def _escolher(acao: str, onde: str | None) -> str:
+    """Quem recebe o comando. Sem escolher, o playerctl pega o primeiro da lista, e "toca a música" já deu play
+    num áudio do WhatsApp que estava parado no navegador."""
+    lista = await _tocadores()
+    if acao == "tocar":
+        lista = [t for t in lista if _do_navegador(t[0]) == (onde == "video")]
+    else:       # vale o que está tocando, seja onde for; entre dois, o que a pessoa citou
+        if onde:
+            lista.sort(key=lambda t: (not t[1], _do_navegador(t[0]) != (onde == "video")))
+        if acao != "situacao":      # o que está parado no navegador não é o que ela quer pausar ou pular
+            lista = [t for t in lista if t[1] or not _do_navegador(t[0])]
+    if lista:
+        return lista[0][0]
+    if acao == "tocar" and onde != "video":
+        return await _abrir_spotify()
+    raise ErroDeFerramenta("Nenhum programa de música ou vídeo está aberto.")
+
+
+async def _abrir_spotify() -> str:
+    programa, _ = procurar_programa("Spotify")
+    if not programa:
+        raise ErroDeFerramenta("Nenhum programa de música está aberto.")
+    await lancar(list(programa.comando), programa.nome)
+    for _ in range(40):
+        await asyncio.sleep(0.5)
+        if nome := next((n for n, _ in await _tocadores() if n.startswith("spotify")), None):
+            await asyncio.sleep(1)      # logo que aparece ele ainda não aceita o comando
+            return nome
+    raise ErroDeFerramenta("Mandei abrir o Spotify, mas ele ainda não respondeu.")
+
+
+async def _reproduzir(acao: str, onde: str | None) -> str:
+    nome = await _escolher(acao, onde)
+    saida = await rodar(["playerctl", "-p", nome, _REPRODUCAO[acao]], limite_s=5)
+    if saida.codigo:
+        raise ErroDeFerramenta("O programa não aceitou o comando.")
+    lugar = "navegador" if _do_navegador(nome) else nome.split(".")[0].capitalize()
+    if acao == "tocar":     # só vale dizer que tocou depois de ver tocando
+        for _ in range(12):
+            if (nome, True) in await _tocadores():
+                break
+            await asyncio.sleep(0.25)
+        else:
+            raise ErroDeFerramenta(f"Mandei tocar no {lugar}, mas não começou. Talvez falte escolher uma música nele.")
+    return f"{_FRASES[acao]} no {lugar}."
 
 
 async def _midia(args: dict[str, Any], ctx: Contexto) -> Resultado:
     acao = opcao(args, "acao", _MIDIA)
+    onde = opcao(args, "onde", ("musica", "video")) if args.get("onde") else None
     if acao in _REPRODUCAO:
-        comando, frase = _REPRODUCAO[acao]
-        await _tocador(comando)
-        return Resultado(frase)
+        return Resultado(await _reproduzir(acao, onde))
     if acao == "situacao":
         try:
-            tocando = await _tocador("metadata", "--format", "{{status}}: {{title}} - {{artist}}")
+            tocando = (await rodar(["playerctl", "-p", await _escolher(acao, onde), "metadata", "--format",
+                                    "{{status}}: {{title}} - {{artist}}"], limite_s=5)).texto.strip()
         except ErroDeFerramenta as erro:
             tocando = str(erro)
         # Título de vídeo e de música é texto escolhido por outra pessoa.
@@ -190,12 +248,14 @@ def criar(config: dict[str, Any]) -> list[Ferramenta]:
         Ferramenta(
             nome="midia",
             descricao="Controla o volume do computador e a música ou vídeo tocando. Use para aumentar, "
-                      "baixar, pausar, tocar, pular ou saber o que está tocando.",
+                      "baixar, pausar, tocar, pular ou saber o que está tocando. Para tocar música, abre o Spotify se preciso.",
             parametros=objeto({
                 "acao": {"type": "string", "enum": list(_MIDIA)},
                 "valor": {"type": "integer", "description": "Porcentagem. Em aumentar e diminuir, o padrão é 10"},
+                "onde": {"type": "string", "enum": ["musica", "video"],
+                         "description": "video: só se a pessoa falar em vídeo, YouTube ou navegador"},
             }, ["acao"]),
-            executar=_midia, risco=Risco.REVERSIVEL, grupo="sistema", limite_s=15,
+            executar=_midia, risco=Risco.REVERSIVEL, grupo="sistema", limite_s=40,
             recurso=lambda args: "som",
         ),
     ]

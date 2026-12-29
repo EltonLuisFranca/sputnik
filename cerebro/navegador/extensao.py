@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from cerebro.contratos import ErroDeFerramenta
-from cerebro.ferramentas.acoes import _lancar
+from cerebro.ferramentas.acoes import lancar
 
 from .canal import FECHOU, LIMITE, ErroDoNavegador
 
@@ -98,7 +98,7 @@ class MotorExtensao:
         if not self.ligada:
             if not self._programa or not shutil.which(self._programa):
                 raise ErroDeFerramenta("O navegador com a extensão do Sputnik não está aberto.")
-            await _lancar([self._programa], "navegador")
+            await lancar([self._programa], "navegador")
             for _ in range(60):
                 if self.ligada:
                     break

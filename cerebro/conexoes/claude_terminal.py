@@ -15,7 +15,7 @@ from typing import Any
 
 from cerebro.conexoes.claude_avisos import Avisos
 from cerebro.contratos import Contexto, ErroDeFerramenta, Ferramenta, Resultado, Risco
-from cerebro.ferramentas.acoes import _do_programa, _janela_nova, _lancar
+from cerebro.ferramentas.acoes import _do_programa, _janela_nova, lancar
 from cerebro.ferramentas.janelas import abertas, achar_tela, focar, mover
 from cerebro.ferramentas.programas import Programa, junto, programa_de_terminal, simples
 from cerebro.ferramentas.projetos import achar_projeto
@@ -76,7 +76,7 @@ def ferramenta(executavel: Any, validar: Any, telas: dict[str, Any], avisos: Avi
         ctx.informar("Abrindo o Claude Code", None)
         antes = await abertas()
         try:
-            await _lancar(_do_programa(programa).comando, "claude", pasta)
+            await lancar(_do_programa(programa).comando, "claude", pasta)
         except ErroDeFerramenta:
             if arquivo:
                 arquivo.unlink(missing_ok=True)

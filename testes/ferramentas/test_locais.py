@@ -1,6 +1,7 @@
 """Arquivos, sistema, abrir e área de transferência."""
 
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -142,7 +143,7 @@ async def test_info_tipo_errado(bancada):
 
 async def test_midia(bancada, falsos):
     falsos.criar("wpctl", '[ "$1" = get-volume ] && echo "Volume: 0.45 [MUTED]"; true')
-    falsos.criar("playerctl", '[ "$1" = metadata ] && echo "Playing: Música - Banda"; true')
+    falsos.criar("playerctl", 'case "$*" in *metadata*) echo "Playing: Música - Banda";; "-a status"*) echo "spotify Playing";; esac')
     assert (await bancada.usar("midia", {"acao": "aumentar_volume"})).texto == "Volume em 45%, no mudo."
     await bancada.usar("midia", {"acao": "diminuir_volume", "valor": 25})
     await bancada.usar("midia", {"acao": "definir_volume", "valor": 30})
@@ -150,16 +151,65 @@ async def test_midia(bancada, falsos):
     await bancada.usar("midia", {"acao": "proxima"})
     r = await bancada.usar("midia", {"acao": "situacao"})
     assert "Música - Banda" in r.texto and r.externo
-    feitas = [c for c in falsos.chamadas if "get-volume" not in c]
+    feitas = [c for c in falsos.chamadas if "get-volume" not in c and "-a status" not in c]
     assert feitas[:5] == [
         "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 10%+", "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 25%-",
-        "wpctl set-volume @DEFAULT_AUDIO_SINK@ 30%", "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0", "playerctl next"]
+        "wpctl set-volume @DEFAULT_AUDIO_SINK@ 30%", "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0", "playerctl -p spotify next"]
     for ruim in ({"acao": "definir_volume"}, {"acao": "definir_volume", "valor": 900}, {"acao": "explodir"}):
         with pytest.raises(ErroDeFerramenta):
             await bancada.usar("midia", ruim)
     falsos.criar("playerctl", 'echo "No players found"; exit 1')
     with pytest.raises(ErroDeFerramenta, match="Nenhum programa"):
         await bancada.usar("midia", {"acao": "pausar"})
+
+
+def _tocadores(falsos, tmp_path, *linhas, aceita=True):
+    """Um playerctl com esses programas; `play` faz o programa tocar de verdade, se ele aceitar."""
+    estado = tmp_path / "tocadores"
+    estado.write_text("".join(x + "\n" for x in linhas))
+    muda = f'sed -i "s/^$2 .*/$2 Playing/" "{estado}"' if aceita else ":"
+    falsos.criar("playerctl", f'case "$1 $3" in "-a "*) cat "{estado}";; "-p play") {muda};; esac')
+
+
+@pytest.mark.parametrize("args, abertos, quem", [
+    ({"acao": "tocar"}, ["firefox.instance_1_9 Paused", "spotify Paused"], "spotify play"),      # áudio do WhatsApp parado
+    ({"acao": "tocar"}, ["firefox.instance_1_9 Playing", "spotify Paused"], "spotify play"),
+    ({"acao": "tocar", "onde": "video"}, ["firefox.instance_1_9 Paused", "spotify Paused"], "firefox.instance_1_9 play"),
+    ({"acao": "pausar"}, ["firefox.instance_1_9 Playing", "spotify Paused"], "firefox.instance_1_9 pause"),
+    ({"acao": "pausar"}, ["firefox.instance_1_9 Playing", "spotify Playing"], "spotify pause"),
+    ({"acao": "pausar", "onde": "musica"}, ["firefox.instance_1_9 Playing", "spotify Paused"], "firefox.instance_1_9 pause"),
+    ({"acao": "pausar", "onde": "video"}, ["firefox.instance_1_9 Playing", "spotify Playing"], "firefox.instance_1_9 pause"),
+    ({"acao": "proxima"}, ["firefox.instance_1_9 Paused", "vlc Paused", "spotify Paused"], "spotify next"),
+])
+async def test_midia_escolhe_o_programa(bancada, falsos, tmp_path, args, abertos, quem):
+    _tocadores(falsos, tmp_path, *abertos)
+    await bancada.usar("midia", args)
+    assert [c for c in falsos.chamadas if "playerctl -p" in c] == [f"playerctl -p {quem}"]
+
+
+async def test_midia_nao_toca_o_navegador_sozinha(bancada, falsos, tmp_path):
+    _tocadores(falsos, tmp_path, "firefox.instance_1_9 Paused")
+    for acao in ("tocar", "pausar"):
+        with pytest.raises(ErroDeFerramenta, match="Nenhum programa"):
+            await bancada.usar("midia", {"acao": acao})
+    assert not [c for c in falsos.chamadas if "playerctl -p" in c]
+
+
+async def test_midia_so_diz_que_tocou_se_tocou(bancada, falsos, tmp_path):
+    _tocadores(falsos, tmp_path, "spotify Paused", aceita=False)
+    with pytest.raises(ErroDeFerramenta, match="não começou"):
+        await bancada.usar("midia", {"acao": "tocar"})
+
+
+async def test_midia_abre_o_spotify(bancada, falsos, tmp_path, monkeypatch):
+    _tocadores(falsos, tmp_path)
+    programa = SimpleNamespace(nome="Spotify", comando=("spotify",))
+    monkeypatch.setattr(sistema, "procurar_programa", lambda nome: (programa, []))
+
+    async def lancar(comando, nome):
+        (tmp_path / "tocadores").write_text("spotify Paused\n")
+    monkeypatch.setattr(sistema, "lancar", lancar)
+    assert (await bancada.usar("midia", {"acao": "tocar"})).texto == "Tocando no Spotify."
 
 
 async def test_area_de_transferencia(bancada, falsos, tmp_path):

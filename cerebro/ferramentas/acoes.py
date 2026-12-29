@@ -44,7 +44,7 @@ _SESSAO = ("WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYP
            "HYPRLAND_INSTANCE_SIGNATURE", "XDG_DATA_DIRS", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "PATH")
 
 
-async def _lancar(comando: list[str], nome: str, pasta: Path | None = None) -> None:
+async def lancar(comando: list[str], nome: str, pasta: Path | None = None) -> None:
     """Serviço transitório do usuário: fora do grupo do cérebro, sobrevive quando ele reinicia."""
     unidade = f"sputnik-app-{re.sub(r'[^A-Za-z0-9]+', '-', nome)[:40].strip('-') or 'alvo'}-{uuid.uuid4().hex[:8]}"
     ambiente = [f"--setenv={v}" for v in _SESSAO if os.environ.get(v)]
@@ -90,7 +90,7 @@ def _do_programa(programa: Programa, pasta: Path | None = None) -> Plano:
 
 async def _executar_plano(plano: Plano, tela: Tela | None) -> Resultado:
     antes = await abertas()
-    await _lancar(plano.comando, plano.nome, plano.pasta)
+    await lancar(plano.comando, plano.nome, plano.pasta)
     if antes is None:
         return Resultado(f"Mandei abrir {plano.nome}.")
     existentes = do_programa(antes, plano.programa) if plano.programa else []

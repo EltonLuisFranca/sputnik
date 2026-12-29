@@ -7,13 +7,14 @@ def nada_abre_de_verdade(monkeypatch):
     lançador quem pôs um systemd-run de mentira no PATH."""
     import shutil
 
-    from cerebro.ferramentas import acoes
-    verdadeiro = acoes._lancar
+    from cerebro.ferramentas import acoes, sistema
+    verdadeiro = acoes.lancar
 
     async def lancar(*args, **kwargs):
         achado = shutil.which("systemd-run") or ""
         assert "pytest" in achado, "teste tentou abrir um programa de verdade"
         await verdadeiro(*args, **kwargs)
-    monkeypatch.setattr(acoes, "_lancar", lancar)
+    monkeypatch.setattr(acoes, "lancar", lancar)
+    monkeypatch.setattr(sistema, "lancar", lancar)
     from cerebro.conexoes import claude_terminal
-    monkeypatch.setattr(claude_terminal, "_lancar", lancar)
+    monkeypatch.setattr(claude_terminal, "lancar", lancar)
