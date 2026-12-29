@@ -141,8 +141,10 @@ async def _volume() -> str:
     return f"Volume em {valor}%{', no mudo' if mudo else ''}."
 
 
-_REPRODUCAO = {"tocar": "play", "pausar": "pause", "proxima": "next", "anterior": "previous"}
-_FRASES = {"tocar": "Tocando", "pausar": "Pausado", "proxima": "Fui para a próxima", "anterior": "Voltei para a anterior"}
+_REPRODUCAO = {"tocar": "play", "pausar": "pause", "proxima": "next", "anterior": "previous",
+               "recomecar": "position 0"}
+_FRASES = {"tocar": "Tocando", "pausar": "Pausado", "proxima": "Fui para a próxima", "anterior": "Voltei para a anterior",
+           "recomecar": "Do começo"}
 _MIDIA = ("aumentar_volume", "diminuir_volume", "definir_volume", "mudo", "tirar_mudo",
           *_REPRODUCAO, "situacao")
 _NAVEGADORES = ("firefox", "chromium", "chrome", "google-chrome", "brave", "zen", "librewolf", "vivaldi", "opera", "edge",
@@ -194,11 +196,45 @@ async def _abrir_spotify() -> str:
     raise ErroDeFerramenta("Mandei abrir o Spotify, mas ele ainda não respondeu.")
 
 
+async def _mandar(nome: str, acao: str) -> None:
+    if (await rodar(["playerctl", "-p", nome, *_REPRODUCAO[acao].split()], limite_s=5)).codigo:
+        raise ErroDeFerramenta("O programa não aceitou o comando.")
+
+
+async def _faixa(nome: str) -> tuple[str, int]:
+    """Qual está tocando e em que ponto, em microssegundos."""
+    saida = await rodar(["playerctl", "-p", nome, "metadata", "--format", "{{position}} {{mpris:trackid}} {{title}}"], limite_s=5)
+    ponto, _, faixa = saida.texto.strip().partition(" ")
+    return faixa, int(ponto) if ponto.isdigit() else 0
+
+
+async def _voltar(nome: str) -> None:
+    """Com a música já andando, o primeiro "anterior" só a leva ao começo: é o segundo que troca a faixa."""
+    atual, ponto = await _faixa(nome)
+    for _ in range(2):
+        await _mandar(nome, "anterior")
+        for _ in range(10):
+            await asyncio.sleep(0.2)
+            faixa, agora = await _faixa(nome)
+            if faixa and faixa != atual:
+                return
+            if agora < ponto:       # voltou ao começo, ou a troca ainda está a caminho
+                await asyncio.sleep(0.4)
+                if (await _faixa(nome))[0] != atual:
+                    return
+                break
+        else:
+            break
+        ponto = 0                   # não há mais para onde recomeçar: só espera a troca
+    raise ErroDeFerramenta("Voltei para o começo desta música: não há outra antes dela.")
+
+
 async def _reproduzir(acao: str, onde: str | None) -> str:
     nome = await _escolher(acao, onde)
-    saida = await rodar(["playerctl", "-p", nome, _REPRODUCAO[acao]], limite_s=5)
-    if saida.codigo:
-        raise ErroDeFerramenta("O programa não aceitou o comando.")
+    if acao == "anterior":
+        await _voltar(nome)
+    else:
+        await _mandar(nome, acao)
     lugar = "navegador" if _do_navegador(nome) else nome.split(".")[0].capitalize()
     if acao == "tocar":     # só vale dizer que tocou depois de ver tocando
         for _ in range(12):
@@ -250,7 +286,8 @@ def criar(config: dict[str, Any]) -> list[Ferramenta]:
             descricao="Controla o volume do computador e a música ou vídeo tocando. Use para aumentar, "
                       "baixar, pausar, tocar, pular ou saber o que está tocando. Para tocar música, abre o Spotify se preciso.",
             parametros=objeto({
-                "acao": {"type": "string", "enum": list(_MIDIA)},
+                "acao": {"type": "string", "enum": list(_MIDIA),
+                         "description": "recomecar: a mesma música, do começo ou do início"},
                 "valor": {"type": "integer", "description": "Porcentagem. Em aumentar e diminuir, o padrão é 10"},
                 "onde": {"type": "string", "enum": ["musica", "video"],
                          "description": "video: só se a pessoa falar em vídeo, YouTube ou navegador"},

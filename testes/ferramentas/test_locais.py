@@ -344,3 +344,31 @@ async def test_abrir_site_em_programa_e_tela(bancada, programas, monkeypatch):
         assert (await janelas.achar_tela(dito, apelidos)).nome == nome
     with pytest.raises(ErroDeFerramenta, match="Pergunte"):
         await janelas.achar_tela("cozinha", apelidos)
+
+
+@pytest.mark.parametrize("ponto, vezes", [(90, 2), (1, 1)])
+async def test_midia_volta_uma_musica(bancada, falsos, tmp_path, ponto, vezes):
+    """Um Spotify de mentira: depois de 3 s, "anterior" só recomeça a faixa."""
+    faixa, onde = tmp_path / "faixa", tmp_path / "onde"
+    faixa.write_text("5")
+    onde.write_text(str(ponto * 1000000))
+    falsos.criar("playerctl", f"""case "$1 $3" in
+"-a "*) echo "spotify Playing";;
+"-p metadata") echo "$(cat {onde}) /faixa/$(cat {faixa}) Nome";;
+"-p previous") [ $(cat {onde}) -lt 3000000 ] && echo $(($(cat {faixa}) - 1)) > {faixa}; echo 0 > {onde};;
+esac""")
+    assert (await bancada.usar("midia", {"acao": "anterior"})).texto == "Voltei para a anterior no Spotify."
+    assert faixa.read_text().strip() == "4"
+    assert len([c for c in falsos.chamadas if c.endswith("previous")]) == vezes
+
+
+async def test_midia_sem_anterior(bancada, falsos):
+    falsos.criar("playerctl", 'case "$1 $3" in "-a "*) echo "spotify Playing";; "-p metadata") echo "0 /faixa/1 Nome";; esac')
+    with pytest.raises(ErroDeFerramenta, match="não há outra"):
+        await bancada.usar("midia", {"acao": "anterior"})
+
+
+async def test_midia_recomeca(bancada, falsos, tmp_path):
+    _tocadores(falsos, tmp_path, "spotify Playing")
+    await bancada.usar("midia", {"acao": "recomecar"})
+    assert "playerctl -p spotify position 0" in falsos.chamadas
