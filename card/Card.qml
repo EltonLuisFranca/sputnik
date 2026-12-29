@@ -20,6 +20,7 @@ Rectangle {
     property int larguraBarra: 0      // da parte da barra que a ilha cobre: é desse tamanho que ela nasce
     property color corBarra: "black"
     property color corIlha: "#d97757"
+    property color corCalendario: "#3f7cf4"
     property string comandoMusica: "spotify"
     property point ponteiro           // posição do mouse na superfície
 
@@ -41,13 +42,13 @@ Rectangle {
         if (estado === "confirmar" && modelo.confirmacao)
             return "confirmar";
         if (estado === "ouvindo" && ilha && aberto && !modelo.ditando)
-            return aba === "musica" ? "musica" : "painel";
+            return aba === "sputnik" ? "painel" : aba;
         if (estado === "ouvindo" || estado === "erro")
             return estado;
         if (mostrandoVolume)
             return "volume";
-        if (ilha && aberto && aba === "musica")
-            return "musica";
+        if (ilha && aberto && aba !== "sputnik")
+            return aba;
         if (aberto || estado === "respondendo" || (estado === "pensando" && mostrarPedido))
             return "painel";
         if (estado === "pensando" || estado === "trabalhando" || estado === "percebeu")
@@ -79,7 +80,8 @@ Rectangle {
     readonly property int moldura: ilha ? 8 : 0      // o preto em volta do quadro colorido
     readonly property int larguraIlha: Math.max(620, larguraBarra + 24)
     readonly property int larguraRosto: larguraIlha - 436
-    property string aba: "sputnik"          // ou "musica"
+    property string aba: "sputnik"          // ou "musica", "calendario"
+    readonly property bool pagina: vista === "musica" || vista === "calendario"
     readonly property bool naBarra: ilha && (vista === "ouvindo" ? !modelo.parcial && !modelo.ditando
         : ["repouso", "mudo", "percebeu", "pensando", "trabalhando", "relogio"].indexOf(vista) >= 0)
     opacity: naBarra ? 0 : 1
@@ -114,8 +116,8 @@ Rectangle {
         const m = medida;
         if (!ilha)
             return m;
-        if (["painel", "confirmar", "musica"].indexOf(vista) >= 0)
-            return [larguraIlha, cabeca + moldura + Math.max(vista === "musica" ? 168 : 176, m[1])];
+        if (!compacta)
+            return [larguraIlha, cabeca + moldura + (vista === "musica" ? 168 : vista === "calendario" ? 220 : Math.max(176, m[1]))];
         return [Math.max(larguraBarra, m[0]), cabeca + moldura + m[1]];
     }
     readonly property var medida: {
@@ -134,7 +136,7 @@ Rectangle {
     }
     width: Math.min(alvo[0], areaL - 2 * folga)
     height: Math.min(alvo[1], areaA - 2 * folga)
-    readonly property bool compacta: ["painel", "confirmar", "musica"].indexOf(vista) < 0
+    readonly property bool compacta: !pagina && vista !== "painel" && vista !== "confirmar"
     radius: ilha ? (naBarra ? 12 : 26) : Math.min(28, height / 2)
     topLeftRadius: ilha ? 0 : radius
     topRightRadius: topLeftRadius
@@ -331,7 +333,7 @@ Rectangle {
         fragmentShader: card.fundo === "malha" ? "malha.frag.qsb" : "grade.frag.qsb"
     }
 
-    // A ilha tem um degradê: a cor do Sputnik ou, com a música aberta, a da capa.
+    // A ilha tem um degradê: a cor do Sputnik, a da capa do disco ou a do calendário.
     Rectangle {
         id: degrade
         property color tom: card.corIlha
@@ -339,7 +341,7 @@ Rectangle {
         // Fechando, fica a cor que estava.
         Binding on tom {
             when: !card.naBarra
-            value: card.vista === "musica" ? musica.cor : card.corIlha
+            value: card.vista === "musica" ? musica.cor : card.vista === "calendario" ? card.corCalendario : card.corIlha
             restoreMode: Binding.RestoreNone
         }
         anchors.fill: quadro
@@ -401,7 +403,7 @@ Rectangle {
     }
 
     function clicado() {
-        if (ilha && (vista === "painel" || vista === "musica")) {
+        if (ilha && (vista === "painel" || pagina)) {
             pegarTeclado();     // o clique usa a ilha; ela fecha com Esc, com um clique fora ou quando o mouse sai
             return;
         }
@@ -415,7 +417,7 @@ Rectangle {
             aberto = true;
     }
 
-    // ── cabeçalho da ilha: a data e a hora que ela cobriu, e as duas abas ──
+    // ── cabeçalho da ilha: a data e a hora que ela cobriu, e as abas ──
     Item {
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: card.cabeca
@@ -440,13 +442,13 @@ Rectangle {
         Row {
             anchors.centerIn: parent
             spacing: 4
-            visible: card.vista === "painel" || card.vista === "musica"
+            visible: card.vista === "painel" || card.pagina
             Repeater {
-                model: ["sputnik", "musica"]
+                model: ["sputnik", "musica", "calendario"]
                 Rectangle {
                     id: botaoAba
                     required property string modelData
-                    readonly property bool atual: (card.vista === "musica") === (modelData === "musica")
+                    readonly property bool atual: card.vista === (modelData === "sputnik" ? "painel" : modelData)
                     width: 46; height: 20; radius: 10
                     color: Qt.rgba(1, 1, 1, atual ? 0.18 : dedoAba.containsMouse ? 0.1 : 0)
                     Row {
@@ -462,6 +464,15 @@ Rectangle {
                         color: "white"
                         opacity: botaoAba.atual ? 1 : 0.6
                         font.pixelSize: 14
+                    }
+                    Rectangle {     // uma folhinha
+                        anchors.centerIn: parent
+                        visible: botaoAba.modelData === "calendario"
+                        opacity: botaoAba.atual ? 1 : 0.6
+                        width: 12; height: 12; radius: 3
+                        color: "transparent"
+                        border { color: "white"; width: 1.5 }
+                        Rectangle { width: parent.width; height: 4; radius: 2; color: "white" }
                     }
                     MouseArea {
                         id: dedoAba
@@ -506,6 +517,23 @@ Rectangle {
             anchors.fill: parent
             ativa: vistaMusica.ativa
             comando: card.comandoMusica
+        }
+    }
+
+    // ── calendário ──
+    Vista {
+        id: vistaCalendario
+        ativa: card.vista === "calendario"
+        reduzir: card.reduzir
+        anchors.fill: undefined
+        y: card.cabeca
+        width: card.larguraIlha
+        height: 220
+        Calendario {
+            anchors.fill: parent
+            ativa: vistaCalendario.ativa
+            hoje: relogio.date
+            cor: card.corCalendario
         }
     }
 

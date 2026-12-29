@@ -34,6 +34,7 @@ ShellRoot {
             property int filete: 0              // raio dos cantos de fora, onde a barra encosta no topo
             property string corBarra: "black"
             property string corIlha: "#d97757"  // o degradê do Sputnik quando a barra cresce
+            property string corCalendario: "#3f7cf4"
             property string comandoMusica: "spotify"
         }
     }
@@ -179,7 +180,7 @@ ShellRoot {
             if (!card.aberto || !card.comTeclado)
                 raiz.irParaOMouse();
             mouse.acordar();
-            card.abrirPeloMouse(modulo === "custom-media" ? "musica" : "sputnik");
+            card.abrirPeloMouse({ "custom-media": "musica", "custom-macdate": "calendario", clock: "calendario" }[modulo] || "sputnik");
         }
         // Clicou no Sputnik da barra: abre no monitor do clique, ou fecha se já estava aberto nele.
         function barra(): void {
@@ -269,6 +270,7 @@ ShellRoot {
             larguraBarra: Math.max(0, posicao.larguraBarra - 2 * config.filete)
             corBarra: config.corBarra
             corIlha: config.corIlha
+            corCalendario: config.corCalendario
             comandoMusica: config.comandoMusica
             telaOcupada: !!raiz.espaco && raiz.espaco.hasFullscreen
             areaL: janela.width

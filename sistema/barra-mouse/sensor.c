@@ -4,7 +4,7 @@
 //
 //   "cffi/sputnik": {
 //     "module_path": "<casa>/.local/share/sputnik/barra/libsputnikbarra.so",
-//     "modulos": "custom-sputnik custom-media",
+//     "modulos": "custom-sputnik custom-media clock",
 //     "comando": "<casa>/.local/share/sputnik/programa/sistema/barra-waybar mouse"
 //   }
 //
