@@ -1,0 +1,86 @@
+"""O módulo da Waybar: o que aparece em cada situação, e a saída quando a barra fecha."""
+import asyncio
+import json
+import os
+import subprocess
+import time
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+import pytest
+
+from cerebro.nucleo.servidor import Servidor
+
+ARQUIVO = Path(__file__).parent.parent / "sistema/barra-waybar"
+
+
+@pytest.fixture(scope="module")
+def modulo():
+    carregador = SourceFileLoader("barra_waybar", str(ARQUIVO))
+    m = module_from_spec(spec_from_loader("barra_waybar", carregador))
+    carregador.exec_module(m)
+    return m
+
+
+@pytest.fixture
+def barra(modulo):
+    b = modulo.Barra()
+    b.ligado = True
+    return b
+
+
+def test_situacoes_e_botao_de_parar(barra):
+    def ver(**m):
+        barra.receber(m)
+        return barra.desenhar(1000.05)["class"], barra.botao(0)["text"]
+    assert ver(t="estado", estado="repouso", mudo=False) == ("repouso", "")
+    assert ver(t="estado", estado="repouso", mudo=False, janela=True) == ("janela", "")
+    assert ver(t="estado", estado="pensando", mudo=False) == ("pensando", "■")
+    assert ver(t="tarefa", id="t1", titulo="<b>Procurar", situacao="rodando")[1] == "■"
+    assert ver(t="estado", estado="trabalhando", mudo=True) == ("trabalhando", "■")
+    assert "&lt;b&gt;Procurar" in barra.desenhar(0)["tooltip"]
+    assert ver(t="tarefa", id="t1", titulo="x", situacao="cancelada")[1] == ""
+    assert ver(t="estado", estado="repouso", mudo=True) == ("mudo", "")
+    assert ver(t="fala", ligado=True) == ("falando", "■")
+    assert ver(t="ola") == ("repouso", "")
+    barra.ligado = False
+    assert ver(t="estado", estado="pensando") == ("desligado", "")
+
+
+def test_onda_e_relogio(modulo, barra):
+    assert modulo.onda([]) == "▁▁▁▁▁" and modulo.onda([1, 1, 0.5, 0.5, 0, 0]) == "▁▅█▅▁"
+    assert modulo.onda([9, -1, float(0)]) == "▁▁█▁▁"
+    barra.receber({"t": "relogio", "id": "k1", "situacao": "rodando", "inicio": 100, "duracao": None})
+    assert barra.desenhar(165.5)["text"].endswith(" 01:05")
+    barra.receber({"t": "relogio", "id": "k2", "situacao": "rodando", "inicio": 100, "duracao": 4000})
+    assert barra.desenhar(100.5)["text"].endswith(" 1:06:40")
+    barra.receber({"t": "relogio", "id": "k2", "situacao": "removido"})
+    barra.receber({"t": "relogio", "id": "k1", "situacao": "pausado", "inicio": 100, "decorrido": 7})
+    assert barra.desenhar(900)["text"].endswith(" 00:07")
+
+
+def test_sem_cerebro_mostra_desligado_e_sai_quando_a_barra_fecha(tmp_path):
+    p = subprocess.Popen([ARQUIVO, "estado"], stdout=subprocess.PIPE, env={**os.environ, "XDG_RUNTIME_DIR": str(tmp_path)})
+    assert json.loads(p.stdout.readline())["class"] == "desligado"
+    p.stdout.close()
+    p.wait(5)
+
+
+@pytest.mark.parametrize("comando", [["barra-waybar", "parar"], ["sputnik", "falar", "ligar"], ["sputnik", "texto", "oi"]])
+async def test_ordem_de_quem_manda_e_sai_sempre_chega(tmp_path, comando):
+    """Fechar logo depois de mandar perdia uma ordem em cada mil, com o cérebro trabalhando. É raro demais para
+    provocar aqui: este teste só garante que a ordem chega e que o comando não fica preso esperando."""
+    chegaram = []
+
+    def cumprimentar(cliente):
+        cliente.enviar({"t": "ola", "v": 1})
+        time.sleep(0.1)         # ocupado: dá tempo de quem manda fechar
+    s = Servidor(tmp_path / "sputnik", lambda m, c: chegaram.append(m["t"]), cumprimentar)
+    await s.iniciar()
+    for _ in range(3):
+        p = await asyncio.create_subprocess_exec(ARQUIVO.parent / comando[0], *comando[1:],
+                                                 env={**os.environ, "XDG_RUNTIME_DIR": str(tmp_path)})
+        assert await asyncio.wait_for(p.wait(), 5) == 0
+    await s.encerrar()
+    assert len(chegaram) == 3

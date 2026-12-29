@@ -1,0 +1,220 @@
+#!/usr/bin/python3 -I
+"""O Sputnik dentro da Waybar. Dois módulos, que ficam ligados ao cérebro e escrevem uma linha a cada mudança:
+
+  "custom/sputnik": {
+    "exec": "~/.local/share/sputnik/programa/sistema/barra-waybar estado", "return-type": "json", "restart-interval": 3,
+    "on-click": "~/.local/share/sputnik/programa/sistema/barra-waybar abrir",
+    "on-click-middle": "~/.local/bin/sputnik mudo"
+  },
+  "custom/sputnik-parar": {
+    "exec": "~/.local/share/sputnik/programa/sistema/barra-waybar botao", "return-type": "json", "restart-interval": 3,
+    "on-click": "~/.local/share/sputnik/programa/sistema/barra-waybar parar"
+  }
+
+Para o card descer da barra em vez de flutuar: "barra": <altura em pixels> em ~/.config/sputnik/card.json.
+"""
+import html
+import json
+import os
+import select
+import socket
+import subprocess
+import sys
+import time
+
+SOCKET = (os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") + "/sputnik/cerebro.sock"
+CARD = os.environ.get("SPUTNIK_CARD") or os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "card")
+QUADRO = 0.1            # segundos entre dois desenhos de uma animação
+TENTAR = 2
+NIVEIS = "▁▂▃▄▅▆▇█"
+GIRO = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+FALA = ("●••", "•●•", "••●", "•●•")
+OLHOS, PISCADA = "⬮ ⬮", "╺ ╺"
+DICAS = {"desligado": "O Sputnik está desligado", "mudo": "Microfone desligado", "repouso": "Sputnik",
+         "janela": "Pode falar, estou ouvindo", "percebeu": "Sputnik", "ouvindo": "Ouvindo", "pensando": "Pensando",
+         "trabalhando": "Trabalhando", "falando": "Falando", "confirmar": "Preciso da sua autorização", "erro": "Deu erro",
+         "relogio": "Cronômetro"}
+
+
+class Barra:
+    """O que o cérebro contou até agora, e como isso aparece."""
+
+    def __init__(self):
+        self.ligado = False
+        self.zerar()
+
+    def zerar(self):
+        self.estado, self.mudo, self.janela = "repouso", False, False
+        self.falando, self.escrevendo = False, False
+        self.tarefas, self.relogios, self.bandas = {}, {}, []
+
+    def receber(self, m):
+        match m.get("t"):
+            case "ola":
+                self.zerar()
+            case "estado":
+                self.estado, self.mudo, self.janela = str(m.get("estado")), bool(m.get("mudo")), bool(m.get("janela"))
+            case "onda":
+                self.bandas = m.get("b") or [] if m.get("voz") else []
+            case "fala":
+                self.falando = bool(m.get("ligado"))
+            case "texto":
+                self.escrevendo = True
+            case "texto_fim":
+                self.escrevendo = False
+            case "tarefa":
+                if m.get("situacao") == "rodando":
+                    self.tarefas[m.get("id")] = str(m.get("titulo"))
+                else:
+                    self.tarefas.pop(m.get("id"), None)
+            case "relogio":
+                if m.get("situacao") in ("rodando", "pausado"):
+                    self.relogios[m.get("id")] = m
+                else:
+                    self.relogios.pop(m.get("id"), None)
+
+    @property
+    def ocupado(self):
+        """Há algo que o botão de parar interrompe. A mesma conta do card (Modelo.qml)."""
+        return self.ligado and (self.estado == "pensando" or bool(self.tarefas) or self.falando or self.escrevendo)
+
+    @property
+    def situacao(self):
+        if not self.ligado:
+            return "desligado"
+        if self.estado in ("confirmar", "ouvindo", "erro"):
+            return self.estado
+        if self.falando:
+            return "falando"
+        if self.estado in ("pensando", "trabalhando", "percebeu"):
+            return self.estado
+        if self.relogios:
+            return "relogio"
+        return "mudo" if self.mudo else "janela" if self.janela else "repouso"
+
+    def desenhar(self, agora):
+        s, quadro = self.situacao, int(agora / QUADRO)
+        match s:
+            case "ouvindo" | "percebeu":
+                texto = onda(self.bandas)
+            case "pensando":
+                texto = GIRO[quadro % len(GIRO)]
+            case "trabalhando":
+                texto = GIRO[quadro % len(GIRO)] + (f" {len(self.tarefas)}" if len(self.tarefas) > 1 else "")
+            case "falando":
+                texto = FALA[quadro // 2 % len(FALA)]
+            case "confirmar":
+                texto = "?"
+            case "erro":
+                texto = "!"
+            case "mudo":
+                texto = "󰍭"
+            case "relogio":
+                texto = "󰔛 " + hora(self.relogios, agora)
+            case "desligado":
+                texto = PISCADA
+            case _:
+                texto = PISCADA if quadro % 47 == 0 else OLHOS
+        dica = "\n".join([DICAS[s], *(f"• {t}" for t in self.tarefas.values()),
+                          "", "Clique: abrir ou fechar", "Botão do meio: ligar ou desligar o microfone"])
+        return {"text": texto, "class": s, "tooltip": html.escape(dica)}
+
+    def botao(self, _agora):
+        return {"text": "■" if self.ocupado else "", "class": "parar", "tooltip": "Parar o que o Sputnik está fazendo"}
+
+
+def onda(bandas):
+    """Cinco faixas espelhadas, com os graves no meio, como no card."""
+    n = len(bandas)
+    tres = [max(bandas[i * n // 3:(i + 1) * n // 3], default=0) for i in range(3)] if n >= 3 else [0, 0, 0]
+    return "".join(NIVEIS[min(7, int(max(0, v) * 8))] for v in (tres[2], tres[1], tres[0], tres[1], tres[2]))
+
+
+def hora(relogios, agora):
+    """A contagem regressiva que acaba antes ou, sem nenhuma, o cronômetro mais recente."""
+    def decorrido(r):
+        return max(0, agora - (r.get("inicio") or 0)) if r["situacao"] == "rodando" else r.get("decorrido") or 0
+    faltam = [r["duracao"] - decorrido(r) for r in relogios.values() if r.get("duracao")]
+    s = max(0, -int(-min(faltam) // 1)) if faltam else int(decorrido(list(relogios.values())[-1]))
+    return (f"{s // 3600}:" if s >= 3600 else "") + f"{s % 3600 // 60:02}:{s % 60:02}"
+
+
+def acompanhar(desenho):
+    barra, ultima, conexao, resto, tentar = Barra(), None, None, b"", 0.0
+    vigia = select.poll()
+    vigia.register(1, 0)            # a Waybar fechou o cano: avisa sozinho, sem precisar escrever
+    while True:
+        agora = time.time()
+        if conexao is None and time.monotonic() >= tentar:
+            tentar = time.monotonic() + TENTAR
+            conexao = socket.socket(socket.AF_UNIX)
+            try:
+                conexao.connect(SOCKET)
+                conexao.sendall(b'{"t":"sincronizar"}\n')
+                vigia.register(conexao, select.POLLIN)
+                barra.ligado, resto = True, b""
+            except OSError:
+                conexao.close()
+                conexao = None
+        linha = json.dumps(getattr(barra, desenho)(agora), ensure_ascii=False)
+        if linha != ultima:
+            ultima = linha
+            print(linha, flush=True)
+        # O botão só muda com mensagem; o desenho tem animação.
+        eventos = vigia.poll(QUADRO * 1000 if desenho == "desenhar" and barra.ligado else TENTAR * 1000)
+        if any(fd == 1 for fd, _ in eventos):
+            return
+        if not eventos or conexao is None:
+            continue
+        try:
+            dados = conexao.recv(1 << 16)
+        except OSError:
+            dados = b""
+        if not dados:
+            vigia.unregister(conexao)
+            conexao.close()
+            conexao = None
+            barra.ligado = False
+            barra.zerar()
+            continue
+        *linhas, resto = (resto + dados).split(b"\n")
+        for x in linhas:
+            try:
+                m = json.loads(x)
+            except ValueError:
+                continue
+            if isinstance(m, dict):
+                barra.receber(m)
+        if desenho == "desenhar":   # a onda chega 31 vezes por segundo: a barra não precisa de tanto
+            time.sleep(max(0, QUADRO / 2 - (time.time() - agora)))
+
+
+def parar():
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(2)
+        s.connect(SOCKET)
+        s.sendall(b'{"t":"parar"}\n')
+        # Fechar já faria o cumprimento do cérebro falhar, e a ordem se perder com ele: avisa que acabou e espera.
+        s.shutdown(socket.SHUT_WR)
+        while s.recv(1 << 16):
+            pass
+
+
+if __name__ == "__main__":
+    try:
+        match sys.argv[1:]:
+            case ["estado"]:
+                acompanhar("desenhar")
+            case ["botao"]:
+                acompanhar("botao")
+            case ["abrir"]:
+                sys.exit(subprocess.run(["qs", "-p", CARD, "ipc", "call", "sputnik", "barra"], check=False).returncode)
+            case ["parar"]:
+                parar()
+            case _:
+                print(__doc__)
+                sys.exit(2)
+    except (BrokenPipeError, KeyboardInterrupt):
+        os._exit(0)
+    except OSError:
+        sys.exit("O cérebro não está respondendo.")

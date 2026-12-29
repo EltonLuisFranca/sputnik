@@ -26,6 +26,7 @@ ShellRoot {
             property string corDestaque: "#4cc2ff"
             property bool reduzirMovimento: false
             property string fundo: "grade"      // "grade": quadradinhos; "malha": mar de hexágonos
+            property int barra: 0               // altura da barra onde o Sputnik está (sistema/barra-waybar). 0: flutua
         }
     }
 
@@ -57,6 +58,12 @@ ShellRoot {
             if (t.name === posicao.monitor)
                 return t;
         return lista.length ? lista[0] : null;
+    }
+
+    // A área de trabalho à vista no monitor do card.
+    readonly property var espaco: {
+        const m = tela ? Hyprland.monitorFor(tela) : null;
+        return m ? m.activeWorkspace : null;
     }
 
     function telaEm(gx, gy) {
@@ -95,7 +102,7 @@ ShellRoot {
     }
 
     Modelo { id: dados }
-    Mouse { id: mouse; ativo: (card.vista === "repouso" && dados.ligado) || dados.telaCheia }
+    Mouse { id: mouse; ativo: (card.vista === "repouso" && dados.ligado && !card.naBarra) || dados.telaCheia }
 
     // ── cérebro ──
     // Se um dos dois cair, o card tenta de novo sozinho e pede tudo do zero ao voltar.
@@ -143,6 +150,19 @@ ShellRoot {
         target: "sputnik"
         function receber(json: string): void { dados.receberTexto(json); }
         function texto(): void { card.abrirCampo(); }
+        // Clicou no Sputnik da barra: abre no monitor do clique, ou fecha se já estava aberto nele.
+        function barra(): void {
+            const nome = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "";
+            const mudou = raiz.tela && nome !== raiz.tela.name && Quickshell.screens.some(t => t.name === nome);
+            if (mudou) {
+                posicao.monitor = nome;
+                arquivoPosicao.writeAdapter();
+            }
+            if (!mudou && card.vista === "painel")
+                card.fechar();
+            else
+                card.abrirCampo();
+        }
         function alternar(): void { card.aberto = !card.aberto; }
         function mudo(): void { dados.alternarMudo(); }
         function monitor(): void { raiz.proximoMonitor(); }
@@ -154,7 +174,7 @@ ShellRoot {
         }
         function telacheia(ligado: bool, tela: string): void { dados.enviar({ t: "tela_cheia", ligado: ligado, tela: tela }); }
         function situacao(): string {
-            return JSON.stringify({ vista: card.vista, estado: dados.estado, mudo: dados.mudo, ligado: dados.ligado,
+            return JSON.stringify({ vista: card.vista, naBarra: card.naBarra, estado: dados.estado, mudo: dados.mudo, ligado: dados.ligado,
                 monitor: raiz.tela ? raiz.tela.name : "", telaCheia: grande.situacao, x: Math.round(card.x), y: Math.round(card.y),
                 l: Math.round(card.width), a: Math.round(card.height), teclado: card.comTeclado });
         }
@@ -189,7 +209,7 @@ ShellRoot {
         }
 
         // Só o card recebe o mouse; o resto da superfície deixa o clique passar.
-        mask: Region { item: card; radius: Math.round(card.radius) }
+        mask: Region { item: card.naBarra ? null : card; radius: Math.round(card.radius) }
 
         Card {
             id: card
@@ -197,6 +217,8 @@ ShellRoot {
             destaque: config.corDestaque
             reduzir: raiz.reduzir
             fundo: config.fundo
+            barra: config.barra
+            telaOcupada: !!raiz.espaco && raiz.espaco.hasFullscreen
             areaL: janela.width
             areaA: janela.height
             nomeMonitor: raiz.tela ? raiz.tela.name : ""

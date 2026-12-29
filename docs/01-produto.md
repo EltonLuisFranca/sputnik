@@ -18,6 +18,8 @@ Uma pílula preta que flutua por cima de tudo, mostra que está ouvindo, faz o q
 | **Erro** | mensagem curta e o que fazer | 340 × 72 |
 | **Mudo** | ícone de microfone cortado, sempre visível | 120 × 34 |
 
+**Dentro da barra (opcional):** com `sistema/barra-waybar` na Waybar e `barra` (altura em pixels) em `~/.config/sputnik/card.json`, a barra mostra repouso, onda, pensando, trabalhando, cronômetro e mudo, com o botão ■. O card some e só desce dela quando há texto, confirmação, erro ou volume. Com uma janela em tela cheia por cima da barra, a pílula volta a aparecer.
+
 Os tamanhos são em pixels lógicos e servem de ponto de partida: ajuste no olho.
 
 **Prioridade quando há mais de um ao mesmo tempo:** Confirmar, Ouvindo, Erro, Respondendo, Pensando, Trabalhando, Percebeu voz, Repouso. As bolinhas das tarefas continuam visíveis, menores, em qualquer estado expandido. Mudo não esconde tarefas em andamento.

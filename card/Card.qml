@@ -14,6 +14,8 @@ Rectangle {
     property string nomeMonitor: ""
     property var guardada: null
     property bool variosMonitores: false
+    property int barra: 0             // altura da barra de onde o card desce. 0: flutua
+    property bool telaOcupada: false  // janela em tela cheia: a barra não está à vista
     property point ponteiro           // posição do mouse na superfície
 
     signal solto(real cx, real cy, bool embaixo)
@@ -58,6 +60,14 @@ Rectangle {
     readonly property bool falandoAgora: vista === "ouvindo" && modelo.voz
     onFalandoAgoraChanged: if (falandoAgora) jaFalou = true
     onVistaChanged: if (vista !== "ouvindo") jaFalou = false
+
+    // Encaixado na barra: o que cabe nela aparece lá, e o card some. Ele desce quando há o que ler ou responder.
+    readonly property bool encaixado: barra > 0
+    readonly property bool naBarra: encaixado && !telaOcupada && (vista === "ouvindo" ? !modelo.parcial && !modelo.ditando
+        : ["repouso", "mudo", "percebeu", "pensando", "trabalhando", "relogio"].indexOf(vista) >= 0)
+    opacity: naBarra ? 0 : 1
+    visible: opacity > 0
+    Behavior on opacity { NumberAnimation { duration: 140 } }
 
     // ── tamanho ──
     readonly property var alvo: {
@@ -161,8 +171,8 @@ Rectangle {
     property bool embaixo: false
 
     function dentro(v, tamanho, area) { return Math.max(0, Math.min(v, area - tamanho)); }
-    x: dentro(cx - width / 2, width, areaL)
-    y: dentro(embaixo ? cy + 17 - height : cy - 17, height, areaA)
+    x: encaixado ? Math.round((areaL - width) / 2) : dentro(cx - width / 2, width, areaL)
+    y: encaixado ? (telaOcupada ? 0 : barra) + folga : dentro(embaixo ? cy + 17 - height : cy - 17, height, areaA)
     Behavior on cx { enabled: card.pronto && !card.arrastando; Mola {} }
     Behavior on cy { enabled: card.pronto && !card.arrastando; Mola {} }
 
@@ -230,7 +240,7 @@ Rectangle {
             fechar();
     }
     function fechar() {
-        aberto = false;
+        aberto = mostrarPedido = false;
         if (estado === "respondendo")
             modelo.enviar({ t: "fechar" });
     }
@@ -274,7 +284,7 @@ Rectangle {
             pegada = Qt.point(inicio.x - card.x, inicio.y - card.y);
         }
         onPositionChanged: e => {
-            if (!(pressedButtons & Qt.LeftButton))
+            if (!(pressedButtons & Qt.LeftButton) || card.encaixado)
                 return;
             const p = mapToItem(card.parent, e.x, e.y);
             if (!card.arrastando) {

@@ -60,6 +60,16 @@ class Cerebro:
         except OSError:
             raise SemCerebro from None
 
+    def terminar(self):
+        """Para quem manda e sai. Fechar já faria o cumprimento do cérebro falhar, e a ordem se perder com ele:
+        avisa que acabou e espera o cérebro fechar."""
+        try:
+            self.s.shutdown(socket.SHUT_WR)
+            while self.s.recv(65536):
+                pass
+        except OSError:
+            pass
+
     def sincronizar(self, espera=2.0):
         """O estado completo. Não há marca de fim: vale o que chegar até 0,3 s depois do `estado`."""
         self.mandar(t="sincronizar")
@@ -149,7 +159,9 @@ def situacao(_):
 
 def texto(args):
     if args:
-        Cerebro().mandar(t="pedido", texto=" ".join(args))
+        c = Cerebro()
+        c.mandar(t="pedido", texto=" ".join(args))
+        c.terminar()
     elif card("texto") is None:
         sys.exit("O card não está respondendo. Tente: sputnik reiniciar")
 
@@ -158,13 +170,16 @@ def falar(args):
     ligado = liga_desliga(args, "falar")
     if not ligado:
         time.sleep(0.08)  # num toque rápido, o "ligar" que saiu antes precisa chegar antes
-    Cerebro().mandar(t="falar", ligado=ligado)
+    c = Cerebro()
+    c.mandar(t="falar", ligado=ligado)
+    c.terminar()
 
 
 def mudo(args):
     c = Cerebro()
     ligado = liga_desliga(args, "mudo") if args else not c.sincronizar()["estado"].get("mudo")
     c.mandar(t="mudo", ligado=ligado)
+    c.terminar()
     print("Microfone desligado." if ligado else "Microfone ligado.")
 
 

@@ -89,3 +89,7 @@ Em 28/12/2026 o Hyprland caiu porque a memória de vídeo acabou: a mesma placa 
 - o contexto do modelo é de 12288 tokens (era 16384): uns 600 MB a menos;
 - `modelo.folga_da_placa_mb` (1200) é o que o modelo nunca ocupa ao carregar; se não couber, parte dele fica no processador;
 - se a memória livre cair abaixo da metade da folga, o Sputnik solta o modelo, e o próximo pedido o carrega de novo com o que couber (`cerebro/nucleo/placa.py`).
+
+## Dentro da Waybar (29/12/2026)
+
+O usuário quis o Sputnik na barra. A Waybar não informa onde cada módulo está, e a barra dele muda de largura, então desenhar o card por cima do lugar certo não daria: ele sairia do lugar. Por isso são módulos de verdade (`sistema/barra-waybar`, com a configuração no começo do arquivo), ligados ao mesmo socket do card. O card encaixado fica centralizado embaixo da barra e não pode ser arrastado; com `barra: 0` ele volta a flutuar onde estava.
