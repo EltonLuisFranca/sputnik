@@ -121,7 +121,7 @@ ShellRoot {
     }
 
     Modelo { id: dados }
-    Mouse { id: mouse; ativo: (card.vista === "repouso" && dados.ligado && !card.naBarra) || card.abertoPorMouse
+    Mouse { id: mouse; ativo: (card.vista === "repouso" && dados.ligado && !card.naBarra) || (card.ilha && card.aberto)
         || (card.ilha && ["painel", "confirmar"].indexOf(card.vista) >= 0) || dados.telaCheia }
 
     // ── cérebro ──
@@ -176,7 +176,7 @@ ShellRoot {
                 posicao.larguraBarra = largura;
                 arquivoPosicao.writeAdapter();
             }
-            if (!card.aberto || card.abertoPorMouse)
+            if (!card.aberto || !card.comTeclado)
                 raiz.irParaOMouse();
             mouse.acordar();
             card.abrirPeloMouse(modulo === "custom-media" ? "musica" : "sputnik");

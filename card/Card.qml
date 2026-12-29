@@ -80,7 +80,6 @@ Rectangle {
     readonly property int larguraIlha: Math.max(620, larguraBarra + 24)
     readonly property int larguraRosto: larguraIlha - 436
     property string aba: "sputnik"          // ou "musica"
-    property bool abertoPorMouse: false     // abriu só de passar o mouse: fecha quando ele sai
     readonly property bool naBarra: ilha && (vista === "ouvindo" ? !modelo.parcial && !modelo.ditando
         : ["repouso", "mudo", "percebeu", "pensando", "trabalhando", "relogio"].indexOf(vista) >= 0)
     opacity: naBarra ? 0 : 1
@@ -94,16 +93,18 @@ Rectangle {
     }
 
     function abrirPeloMouse(qual) {
-        if (ditando || vista === "confirmar" || (aberto && !abertoPorMouse))
+        if (ditando || vista === "confirmar" || (aberto && comTeclado))
             return;
         aba = qual;
-        aberto = abertoPorMouse = true;
+        aberto = true;
     }
     readonly property bool mouseDentro: ponteiro.x >= x - 6 && ponteiro.x < x + width + 6 && ponteiro.y < y + height + 6
+    // Só o teclado segura a ilha aberta, e um clique fora o tira dela. Sem ele, fecha quando o mouse sai, não
+    // importa como abriu nem por que o teclado se foi (outra aba, um erro que passou por cima).
     Timer {
         interval: 350
-        running: card.abertoPorMouse && !card.mouseDentro
-        onTriggered: { card.aberto = false; card.abertoPorMouse = false; }
+        running: card.ilha && card.aberto && !card.comTeclado && !card.mouseDentro
+        onTriggered: card.aberto = false
     }
 
     // ── tamanho ──
@@ -265,7 +266,6 @@ Rectangle {
     property bool comTeclado: false
     readonly property bool aceitaTeclado: vista === "painel" || vista === "confirmar"
     onAceitaTecladoChanged: if (!aceitaTeclado) comTeclado = false
-    onComTecladoChanged: if (comTeclado) abertoPorMouse = false
     function pegarTeclado() {
         if (!aceitaTeclado)
             return;
@@ -291,7 +291,7 @@ Rectangle {
             fechar();
     }
     function fechar() {
-        aberto = abertoPorMouse = mostrarPedido = false;
+        aberto = mostrarPedido = false;
         if (estado === "respondendo")
             modelo.enviar({ t: "fechar" });
     }
