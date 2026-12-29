@@ -11,6 +11,7 @@ import contextlib
 import json
 import os
 import shutil
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,10 @@ class MotorExtensao:
     @property
     def vivo(self) -> bool:
         return self.ligada and self._aberta
+
+    def aberto_em(self, classes: Iterable[str]) -> bool:
+        nome = self._programa.removesuffix("-browser")
+        return bool(nome) and any(c.casefold().startswith(nome) for c in classes)
 
     async def escutar(self) -> None:
         self._soquete.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

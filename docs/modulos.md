@@ -174,6 +174,8 @@ Se todas as últimas chamadas falham e a resposta do modelo não conta isso, `de
 - Senha, código e cartão nunca são digitados: a pessoa preenche na janela.
 - Endereço que não veio da pessoa segue a regra geral de conteúdo externo. Chamadas adiantadas com número são descartadas, porque o modelo ainda não viu a lista nova.
 - Depois de navegar, a resposta só sai conferida: nome ou número que não está em nada do que foi lido faz o modelo voltar à página uma vez (`agente.py::sem_base`).
+- YouTube tem ferramenta própria (`youtube`): caminho fixo de buscar, clicar no enésimo vídeo e conferir se está tocando.
+- Com `usar = "extensao"` e a extensão desligada, cai para o Chrome e avisa a pessoa.
 - Dois motores com a mesma interface, escolhidos por `[navegador] usar`: `extensao`, `chrome` ou `auto` (a extensão, se estiver ligada).
 - Motor da extensão (`extensao.py`, `extensao/`): uma janela visível no navegador da própria pessoa, da família do Firefox, com os logins dela. Só mexe nas abas que abriu. O navegador inicia `sistema/ponte-navegador`, que liga a extensão a um soquete na pasta de execução da pessoa. `sistema/extensao-navegador` gera o arquivo e registra a ponte; a pessoa abre o `.xpi` e aceita. Sem assinatura da Mozilla, só instala com `xpinstall.signatures.required` desligado, em navegadores que respeitam essa opção (Zen, LibreWolf, Developer Edition). Os cliques são imitados por eventos, e downloads não são barrados como no Chrome.
 - Motor Chrome: perfil próprio em `~/.local/share/sputnik/navegador`, sem os logins da pessoa, controlado por um cano (`canal.py`), sem porta aberta. Downloads são barrados. Roda com `--disable-gpu`, porque a placa já está ocupada pelo modelo.

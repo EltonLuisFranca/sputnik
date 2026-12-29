@@ -4,7 +4,7 @@ import pytest
 from falsos_nucleo import ModeloFalso, chamar, dizer
 
 from cerebro.contratos import Resultado
-from cerebro.nucleo.agente import _PROMETEU, _sensatas, conduzir, sem_base
+from cerebro.nucleo.agente import _FAZENDO, _PROMETEU, _sensatas, conduzir, sem_base
 from cerebro.nucleo.contexto import Msg
 from cerebro.nucleo.filtro import Chamada
 from cerebro.nucleo.modelo import AO_VIVO
@@ -49,3 +49,16 @@ async def test_resposta_de_memoria_volta_a_pagina_antes_de_sair():
     final = await conduzir(modelo, Paginas(), None, (), montar=lambda: [x for m in msgs for x in m.para_modelo()], anotar=msgs.append,
                            passos=8, prioridade=AO_VIVO, fontes={}, ao_texto=dito.append)
     assert final == "Ele nasceu em Palmira." and "".join(dito).strip() == final
+
+
+def test_dizer_que_esta_fazendo_nao_e_fazer():
+    assert _FAZENDO.search("Aberto o YouTube. Agora abrindo o segundo vídeo que estiver aparecendo.")
+    assert not _FAZENDO.search("O vídeo está tocando agora.") and not _FAZENDO.search("Abri. Quer que eu faça mais algo?")
+
+
+async def test_nota_interna_nunca_e_falada():
+    msgs, dito = [Msg("user", "oi")], []
+    modelo = ModeloFalso([dizer("Agora: terça-feira, 15:34. Tarefas em andamento: nenhuma."), dizer("Agora sim, oi.")])
+    final = await conduzir(modelo, None, None, (), montar=lambda: [x for m in msgs for x in m.para_modelo()], anotar=msgs.append,
+                           passos=8, prioridade=AO_VIVO, fontes={}, ao_texto=dito.append)
+    assert "".join(dito).strip() == final == "Agora sim, oi."

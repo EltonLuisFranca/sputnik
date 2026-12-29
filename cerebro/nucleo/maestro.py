@@ -56,8 +56,12 @@ SOBRE = {
                   "salvas no git: fd -H -d 4 -t d '^\\.git$' ~ | while read -r g; do echo \"${g%/.git/} $(git -C \"${g%/.git/}\" status -s | wc -l)\"; done | grep -v ' 0$'",
     "navegar": "- Fazer algo dentro de um site (entrar, procurar, preencher, comparar, ler uma página que exige clique): navegar, "
                "uma ação por vez, até cumprir o pedido; use os números da última lista. \"Abre o site tal\", só para a pessoa ver, é "
-               "abrir. Só conte o que leu na página. Se o site pedir login, senha, cartão ou captcha, pare e peça à pessoa que faça isso na sua "
+               "abrir. Mas abrir um site e fazer algo nele (procurar, preencher, clicar) é navegar desde o começo, mesmo que ela "
+               "cite o navegador ou o site já esteja aberto. "
+               "\"Qualquer um\": escolha você, sem perguntar. Só conte o que leu na página. Se o site pedir login, senha, cartão ou captcha, pare e peça à pessoa que faça isso na sua "
                "janela do navegador e avise quando terminar.",
+    "youtube": "- Tocar música ou vídeo, ou abrir um vídeo da lista do YouTube (\"o segundo\"): youtube, uma vez só, mesmo que ela "
+               "peça para abrir o YouTube antes. Nome de banda pode vir errado da voz: corrija na busca (Link Park é Linkin Park).",
     "ver_tela": "- Pergunta sobre o que está na tela, ou \"isso aqui\": use ver_tela. Você enxerga a tela por ela; não diga que não "
                 "consegue ver.",
     "abrir_claude": "- Mexer em código ou num projeto (melhorar, criar, consertar), ou \"abre o Claude Code e pede para ele...\": "

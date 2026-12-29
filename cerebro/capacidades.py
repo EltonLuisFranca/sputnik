@@ -13,6 +13,7 @@ from cerebro.ferramentas.programas import simples
 _LISTA = (
     ({"abrir", "janela"}, "abrir e fechar programas, projetos e sites", "abre o YouTube no Chrome"),
     ({"navegar"}, "navegar em sites com um ponteiro só meu", "entra no site da loja e procura um teclado"),
+    ({"youtube"}, "tocar música e vídeo no YouTube", "toca uma música do Linkin Park"),
     ({"ver_tela"}, "ver a sua tela", "olha a minha tela e me diz o que é esse erro"),
     ({"abrir_claude"}, "mandar tarefas para o Claude Code nos seus projetos", "vai no projeto tal e melhora a tela de login"),
     ({"investigar"}, "descobrir coisas no computador", "por que esse serviço está falhando?"),

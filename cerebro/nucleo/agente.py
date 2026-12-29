@@ -19,6 +19,33 @@ CHAMADAS_POR_PASSO = 8
 _PROMETEU = re.compile(r"\b(?:vou|deixa eu|deixe-me|preciso) (?:\w+ ){0,2}?(?:continuar|rolar|clicar|entrar|acessar|pesquisar|ler|ver|olhar|procurar|verificar|buscar|conferir|checar|"
                        r"investigar|tentar|analisar)\b[^.!?]*[.!…]*\s*$|\b(?:procurando|verificando|investigando)\b[^.!?]*[.…]*\s*$", re.I)
 
+# "Aberto. Agora abrindo o segundo vídeo.": disse que fez, sem ter chamado nada.
+_FAZENDO = re.compile(r"\bagora,? (?:estou |vou )?(?:abri|clica|busca|procura|coloca|toca|escolhe|pesquisa|entra|acessa)(?:ndo|r)\b[^.!?]*[.!…]*\s*$", re.I)
+# Com pedidos acumulados, o modelo já leu em voz alta a nota de data e tarefas que só ele vê.
+_ECO = re.compile(r"\s*Agora: \S")
+
+
+class _SemEco:
+    """Deixa o texto passar, menos se começar repetindo a nota interna."""
+
+    def __init__(self, saida: Callable[[str], None]) -> None:
+        self._saida, self._inicio, self._passou = saida, "", False
+
+    def __call__(self, pedaco: str) -> None:
+        if self._passou:
+            return self._saida(pedaco)
+        self._inicio += pedaco
+        if not "Agora: ".startswith(self._inicio.lstrip()[:7]):
+            self._soltar()
+
+    def _soltar(self) -> None:
+        self._passou = True
+        self._saida(self._inicio)
+
+    def fim(self) -> None:
+        if not self._passou and self._inicio and not _ECO.match(self._inicio):
+            self._soltar()
+
 
 def _sensatas(chamadas: list[Chamada]) -> list[Chamada]:
     """Sem repetição. Num site, o passo seguinte só vale se não depender da lista da página nova, que o modelo
@@ -69,7 +96,7 @@ async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferrament
     """Devolve o texto final. Pode levantar DesistiuPorFalhas e os erros do modelo."""
     malformadas = vazias = prometidas = 0
     julgar: dict[str, bool] = {}
-    olhando = navegou = conferida = False
+    olhando = navegou = conferida = agiu = ecoou = False
     lido: list[str] = []
     for passo in range(passos):
         ultimo = passo == passos - 1
@@ -79,11 +106,21 @@ async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferrament
         if not passo:
             lido.append(next((str(m.get("content")) for m in reversed(mensagens) if m.get("role") == "user"), ""))
         # Depois de um site, o texto só sai conferido: falado, não dá para voltar atrás.
+        filtro = _SemEco(ao_texto) if ao_texto and not navegou else None
         g: Geracao = await modelo.gerar(mensagens, () if ultimo and passo else ferramentas,
-                                        prioridade=prioridade, ao_texto=None if navegou else ao_texto, **julgar)
+                                        prioridade=prioridade, ao_texto=filtro, **julgar)
+        if filtro:
+            filtro.fim()
+        if _ECO.match(g.texto) and not g.chamadas:
+            if ecoou or ultimo:
+                return ""
+            ecoou = True
+            anotar(Msg("user", "[Aviso do sistema] Não repita a data nem os pedidos anteriores. Atenda só ao último pedido da pessoa."))
+            continue
         if g.chamadas and not (ultimo and passo):
             chamadas = _sensatas(g.chamadas[:CHAMADAS_POR_PASSO])
             # Sem raciocinar, o modelo pequeno aceitava o primeiro resultado, mesmo vazio, como resposta.
+            agiu = True
             olhando = any(c.nome in ("investigar", "navegar") for c in chamadas)
             # Num site, pensa depois de chegar à página; o primeiro passo, abrir, é óbvio.
             julgar = {"pensar": True} if any(c.nome == "investigar" or c.nome == "navegar" and c.argumentos.get("acao") != "abrir"
@@ -111,6 +148,11 @@ async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferrament
             continue
         if g.texto:
             anotar(Msg("assistant", g.texto))
+            if agiu and not ultimo and not prometidas and _FAZENDO.search(g.texto):
+                prometidas = 1
+                anotar(Msg("user", "[Aviso do sistema] Isso que você disse que está fazendo já foi feito por uma ferramenta? Se sim, "
+                                   "responda só que está pronto. Se não, chame a ferramenta agora; dentro de um site, é navegar."))
+                continue
             if olhando and not ultimo and prometidas < 2 and _PROMETEU.search(g.texto):
                 prometidas += 1
                 anotar(Msg("user", "[Aviso do sistema] Você disse que ia olhar e não olhou. Chame a ferramenta agora, de um "

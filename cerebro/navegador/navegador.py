@@ -70,11 +70,23 @@ class Navegador:
             await self._extensao.escutar()
 
     async def _garantir(self) -> None:
-        if self._motor.vivo:
+        voltou = self._usar == "extensao" and self._motor is self._chrome and self._extensao.ligada    # aceitou a extensão agora
+        if self._motor.vivo and not voltou:
             return
         antes = await abertas()
         self._motor = self._extensao if self._usar == "extensao" or self._usar == "auto" and self._extensao.ligada else self._chrome
-        await self._motor.garantir()
+        try:
+            # Já aberto e sem a extensão ligada: abrir de novo não adianta, só faria a pessoa esperar.
+            if self._motor is self._extensao and not self._extensao.ligada and self._extensao.aberto_em(j.classe for j in antes or ()):
+                raise ErroDeFerramenta("a extensão não está ligada")
+            await self._motor.garantir()
+        except ErroDeFerramenta:
+            if self._motor is not self._extensao:
+                raise
+            self._motor = self._chrome
+            await self._motor.garantir()
+            self._motor.aviso = ("O navegador da pessoa está sem a extensão do Sputnik, então isto abriu no Chrome, sem os logins dela. "
+                                 "Diga isso a ela em poucas palavras no fim")
         await self._acomodar(antes)
 
     async def _js(self, chamada: str) -> Any:
@@ -322,6 +334,40 @@ class Navegador:
             return Resultado(f"Texto completo de: {v['titulo'] or 'sem título'} ({urlsplit(v['endereco']).netloc})\n{await self._js('ler(0)')}\n"
                              "[Só afirme o que está escrito acima. Os números da última lista continuam valendo.]", externo=True)
 
+    async def _youtube(self, args: dict[str, Any], ctx: Contexto) -> Resultado:
+        """Num site cheio de botões o modelo pequeno se perde. Aqui o caminho é sempre o mesmo."""
+        busca = texto(args, "busca", 200, "").strip()
+        posicao = args.get("posicao") or 1
+        ctx.informar("No YouTube", None)
+        async with self._trava:
+            aqui = self._motor.vivo and (urlsplit(await self._js("onde()")).hostname or "").endswith("youtube.com")
+            if busca:
+                await self._abrir(f"https://www.youtube.com/results?search_query={quote_plus(busca)}")
+            elif not aqui:
+                await self._abrir("https://www.youtube.com/")
+            itens: list[dict[str, Any]] = []
+            for _ in range(8):
+                if len(itens := await self._js("videos()")) >= posicao:
+                    break
+                await asyncio.sleep(0.7)
+            if not itens:
+                raise ErroDeFerramenta("O YouTube abriu, mas sem nenhum vídeo na lista. Pergunte o que a pessoa quer ouvir ou ver e chame de novo com busca.")
+            if posicao > len(itens):
+                raise ErroDeFerramenta(f"Só há {len(itens)} vídeos na lista.")
+            self._visto = {"endereco": await self._js("onde()"), "titulo": "YouTube", "itens": itens}
+            i, d = await self._alvo({"numero": posicao})
+            await asyncio.sleep(0.4)
+            await self._clicar(i, d, ctx, livre=True)       # só um link de vídeo do próprio YouTube
+            aviso, self._motor.aviso = self._motor.aviso, ""
+            fim = f" [{aviso}]" if aviso else ""
+            for _ in range(14):
+                await asyncio.sleep(0.5)
+                if "/watch" in await self._js("onde()") and await self._js("tocando()"):
+                    return Resultado(f"Tocando: {d['nome']}.{fim}", externo=True)
+            if "/watch" in await self._js("onde()"):
+                return Resultado(f"Abri o vídeo {d['nome']}, mas ele está parado. A pessoa precisa apertar o play na janela.{fim}", externo=True)
+            raise ErroDeFerramenta(f"Cliquei no vídeo {d['nome']}, mas ele não abriu.")
+
     def _risco(self, args: dict[str, Any]) -> Risco:
         """Endereço que não veio da pessoa a política confirma sozinha. Outro endereço do site já aberto, não."""
         if args.get("acao") != "abrir" and (self._motor.vivo or not args.get("endereco")):
@@ -349,7 +395,14 @@ class Navegador:
                 "enter": {"type": "boolean", "description": "Ao escrever, apertar Enter no fim. Numa busca já é assim"}}, ["contar", "acao"]),
             executar=self._executar, risco=self._risco,
             descrever=lambda a: ("Abrir um endereço que você não disse", visivel(str(a.get("endereco") or a.get("texto") or ""))),
-            grupo="internet", limite_s=60, recurso=lambda a: "navegador", privada=True)]
+            grupo="internet", limite_s=60, recurso=lambda a: "navegador", privada=True), Ferramenta(
+            nome="youtube",
+            descricao="Toca uma música ou um vídeo no YouTube, numa janela sua, ou abre um dos vídeos que estão na lista lá.",
+            parametros=objeto({
+                "busca": {"type": "string", "description": "O nome da banda, música ou assunto que a pessoa citou. Vazio: os vídeos que já estão na página"},
+                "posicao": {"type": "integer", "minimum": 1, "maximum": 30, "description": "Qual da lista: 2 é o segundo. Padrão: 1"}}),
+            executar=self._youtube, risco=Risco.REVERSIVEL, descrever=lambda a: ("Abrir um vídeo no YouTube", visivel(str(a.get("busca") or ""))),
+            grupo="internet", limite_s=60, recurso=lambda a: "navegador")]
 
     async def encerrar(self) -> None:
         for motor in (self._chrome, self._extensao):

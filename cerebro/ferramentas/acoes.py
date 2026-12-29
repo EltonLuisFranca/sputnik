@@ -105,7 +105,8 @@ async def _executar_plano(plano: Plano, tela: Tela | None) -> Resultado:
     onde = f" em {plano.programa.nome}" if plano.dentro and plano.programa else ""
     onde += " na tela pedida" if tela else ""
     if nova or plano.dentro:
-        return Resultado(f"Aberto: {plano.nome}{onde}.")
+        aba = " Já numa aba nova; não falta abrir nada." if plano.dentro and "." in plano.nome else ""
+        return Resultado(f"Aberto: {plano.nome}{onde}.{aba}")
     return Resultado(f"{plano.nome} já estava aberto. Trouxe para a frente{onde}.")
 
 

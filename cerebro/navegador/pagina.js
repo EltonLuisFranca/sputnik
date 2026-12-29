@@ -194,6 +194,19 @@
     return quem.scrollTop !== antes;
   }
 
+  // Os vídeos de uma página do YouTube, na ordem da tela, sem anúncios. Viram a lista numerada.
+  function videos() {
+    const por = new Map();
+    for (const e of document.querySelectorAll('a[href*="/watch?v="]')) {
+      const c = caixa(e), id = new URL(e.href).searchParams.get('v');
+      if (!id || c.l < 4 || c.a < 4 || /^\d+(:\d+)+/.test(nome(e)) || e.closest('ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-promoted-video-renderer')) continue;
+      if (!por.has(id) || nome(e).length > nome(por.get(id)).length) por.set(id, e);
+    }
+    vistos = [...por.values()].filter(e => nome(e)).slice(0, 30);
+    return vistos.map(dados);
+  }
+  const tocando = () => { const v = document.querySelector('video'); return !!v && !v.paused && v.readyState > 2; };
+
   // O ponteiro do Sputnik: um desenho por cima da página, que não recebe clique.
   let seta;
   function ponteiro(x, y, clicou) {
@@ -222,5 +235,5 @@
       o.animate([{ transform: 'scale(.2)', opacity: 1 }, { transform: 'scale(1.5)', opacity: 0 }], 450).onfinish = () => o.remove();
     }
   }
-  globalThis.sputnik = { onde: () => location.href, ver, ler, alvo, escolher, buscar, limpar, tocar, digitar, enter, rolar, ponteiro, parecenca };
+  globalThis.sputnik = { videos, tocando, onde: () => location.href, ver, ler, alvo, escolher, buscar, limpar, tocar, digitar, enter, rolar, ponteiro, parecenca };
 })()
