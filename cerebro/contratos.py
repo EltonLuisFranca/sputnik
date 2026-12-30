@@ -110,3 +110,4 @@ class Voz(Protocol):
     async def dizer(self, texto: str) -> None: ...           # enfileira uma frase
     async def calar(self) -> None: ...                       # para na hora e esvazia a fila
     async def abrir_janela(self, segundos: float) -> None: ...  # continuação sem ativação
+    def esperar(self, nomes: list[str]) -> None: ...         # nomes que a pessoa pode dizer agora

@@ -75,6 +75,7 @@ Pedidos do usuário em 28/12/2026. `cerebro/relogio.py` guarda a hora de início
 - `desistiu()` também avisa que a janela de conversa expirou, ou que pediram para ouvir com o microfone desligado.
 - `ativou()` também vem quando a pessoa começa a falar dentro da janela.
 - "Sputnik" é reconhecido pela transcrição do começo de cada fala (até 3 s), sem modelo treinado. Tudo acontece na máquina, e o que não começa pelo nome é descartado sem registro. Desliga com `chamar_pelo_texto = false` em `[voz]`.
+- `esperar(nomes)` diz à transcrição que nomes a pessoa pode falar agora: projetos mexidos por último, programas abertos, artista do Spotify e nomes próprios da memória (`cerebro/nomes.py`). O núcleo manda ao iniciar e a cada `ativou()`. Do que está aberto vai só o nome do programa, nunca o título da janela.
 - `abrir_janela` durante a fala só começa a contar quando ela termina. `abrir_janela(0)` fecha.
 - A transcrição usa `whisper.cpp` com Vulkan, compilado por `python -m cerebro.voz.compilar` sem instalar nada no sistema. Sem ele, usa `faster-whisper` na CPU.
 
@@ -84,6 +85,8 @@ Pedidos do usuário em 28/12/2026. `cerebro/relogio.py` guarda a hora de início
 | faster-whisper small, CPU | 1.097 ms | 22,8% |
 | faster-whisper medium, CPU | 3.508 ms | 17,4% |
 | faster-whisper turbo, CPU | 4.680 ms | 10,5% |
+
+Com os nomes do momento na dica (medido em 30/12/2026, 20 comandos sintéticos em 3 condições de ritmo e ruído): erro por palavra de 33,9% para 27,9%; em 12 frases comuns, de 12,2% para 9,9%; nenhum ruído virou pedido em 24. Busca mais larga (`beam_size` 5) não ajudou. Corrigir o texto depois, com o modelo de linguagem, foi descartado: consertou 3 de 31 frases erradas e estragou 4 de 35 certas ("gastei no Uzuno" virou "no Spotify").
 
 ## Ordens de conversa e ajustes
 

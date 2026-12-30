@@ -26,6 +26,7 @@ from cerebro.ferramentas.programas import simples
 from cerebro.memoria import Memoria
 from cerebro.memoria import pediu as pediu_para_lembrar
 from cerebro.memoria import perguntou as perguntou_da_memoria
+from cerebro.nomes import do_momento
 from cerebro.navegador import Navegador
 from cerebro.nucleo.contexto import limite_de_contexto
 from cerebro.nucleo.estados import Estados
@@ -243,6 +244,7 @@ class Cerebro:
             if self.estados.mudo:       # antes de iniciar: mudo não abre o microfone nem por um instante
                 await voz.mudo(True)
             await voz.iniciar(self)
+            self._fazer(self._esperar_nomes())
             self.saida.voz = voz
         except Exception as e:
             log.error("a voz não iniciou: %s: %s", type(e).__name__, e)
@@ -670,6 +672,11 @@ class Cerebro:
         self._daqui_a("ouvindo", OUVINDO_MAXIMO, self.desistiu)
         if self._ollama and self.config["modelo"]["aquecer"]:
             self._fazer(self._ollama.adiantar())
+        self._fazer(self._esperar_nomes())      # fica pronto enquanto a pessoa ainda fala
+
+    async def _esperar_nomes(self) -> None:
+        if self.voz:
+            self.voz.esperar(await do_momento(self.memoria.sobre() if self.memoria else ""))
 
     def parcial(self, texto: str) -> None:
         self._parcial = texto

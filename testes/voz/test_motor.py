@@ -48,6 +48,9 @@ class TranscritorFalso:
     def carregar(self):
         pass
 
+    def esperar(self, nomes):
+        self.nomes = nomes
+
     def transcrever(self, audio):
         time.sleep(self.demora)
         self.audios.append(audio)

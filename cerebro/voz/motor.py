@@ -56,6 +56,7 @@ class VozLocal:
         self._escuta: Escuta | None = None
         self._fala: Fala | None = None
         self._transcritor: Transcritor | None = None
+        self._nomes: list[str] = []
         self._pesado = ThreadPoolExecutor(1, thread_name_prefix="sputnik-transcricao")
         self._troca = asyncio.Lock()
         self._captando: threading.Thread | None = None
@@ -88,7 +89,6 @@ class VozLocal:
         self._escuta = Escuta(
             self._a, detector, ativador, self._avisar, self._pesado.submit, self._transcrever,
             self._calar,
-            dica=lambda: self._transcritor.dica if self._transcritor else "",
             parciais=lambda: bool(
                 self._a.parciais and self._transcritor and self._transcritor.rapido
             ),
@@ -161,6 +161,11 @@ class VozLocal:
         elif segundos > 0:
             self._avisar("desistiu")
 
+    def esperar(self, nomes: list[str]) -> None:
+        self._nomes = nomes
+        if self._transcritor:
+            self._transcritor.esperar(nomes)
+
     # Avisos
 
     def _avisar(self, nome: str, *argumentos) -> None:
@@ -203,6 +208,7 @@ class VozLocal:
                 log.error("a transcrição não abriu: %s", erro)
                 continue
             self._transcritor = transcritor
+            transcritor.esperar(self._nomes)
             log.info("transcrição pronta em %.1f s (%s)", time.monotonic() - inicio,
                      type(transcritor).__name__)
             return

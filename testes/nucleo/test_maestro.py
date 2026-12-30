@@ -37,6 +37,9 @@ class VozFalsa:
     async def abrir_janela(self, segundos):
         self.eventos.append(("janela", segundos))
 
+    def esperar(self, nomes):
+        self.esperados = nomes
+
 
 def segurar():
     """Um portão: a ferramenta só termina quando `solta.set()`."""

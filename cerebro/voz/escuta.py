@@ -58,13 +58,12 @@ class Escuta:
         submeter: Callable[[Callable[[], None]], None],
         transcrever: Callable[[np.ndarray], Transcrito],
         calar: Callable[[], None],
-        dica: Callable[[], str] = lambda: "",
         parciais: Callable[[], bool] = lambda: False,
         espreitar: Callable[[], bool] = lambda: False,
     ) -> None:
         self._a, self._detector, self._ativador = a, detector, ativador
         self._avisar, self._submeter, self._transcrever = avisar, submeter, transcrever
-        self._calar, self._dica, self._parciais = calar, dica, parciais
+        self._calar, self._parciais = calar, parciais
         self._pode_espreitar = espreitar
         self._trava = threading.RLock()
         self._interromper = blocos(a.interromper_s)
@@ -278,7 +277,7 @@ class Escuta:
                 a = self._a
                 semelhanca, palavra = mais_parecida(r.texto, a.nomes)
                 achou = semelhanca >= CHAMOU and not inventado(
-                    r.texto, r.confianca, a.confianca_minima - 0.3, self._dica())
+                    r.texto, r.confianca, a.confianca_minima - 0.3, r.dica)
                 ordem = not achou and self._n < self._recente_ate and r.confianca > -0.6 and e_ordem(r.texto)
                 # Para acertar o reconhecimento. Da fala, só a palavra quase igual ao nome.
                 log.info("procurei o nome em %.1f s de fala: %s (%.2f%s), confiança %.2f",
@@ -413,12 +412,12 @@ class Escuta:
 
     def _concluir(self, r: Transcrito) -> None:
         if self._ditado:
-            vale = not inventado(r.texto, r.confianca, self._a.confianca_minima, self._dica())
+            vale = not inventado(r.texto, r.confianca, self._a.confianca_minima, r.dica)
             self._seguir_ditado()
             if vale:
                 self._avisar("frase", r.texto.strip())
             return
-        if inventado(r.texto, r.confianca, self._a.confianca_minima, self._dica()):
+        if inventado(r.texto, r.confianca, self._a.confianca_minima, r.dica):
             log.info("fala descartada, confiança %.2f", r.confianca)     # nunca o texto
             self._chamado |= self._conversa and self._com_voz >= FALOU_MESMO
             self._desistir(NAO_ENTENDEU)
@@ -451,7 +450,7 @@ class Escuta:
                 if self._gravacao is not gravacao:
                     return
                 self._ultima_parcial = self._n
-                if not inventado(r.texto, r.confianca, self._a.confianca_minima, self._dica()):
+                if not inventado(r.texto, r.confianca, self._a.confianca_minima, r.dica):
                     if texto := tirar_nome(r.texto, self._a.nomes, self._ativou):
                         self._avisar("parcial", texto)
 

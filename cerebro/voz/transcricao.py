@@ -9,6 +9,7 @@ import socket
 import subprocess
 import time
 import wave
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -26,11 +27,15 @@ log = logging.getLogger(__name__)
 class Transcrito:
     texto: str
     confianca: float  # média do log da probabilidade: 0 é certeza
+    dica: str = ""    # a que valia neste áudio: o modelo às vezes a repete no lugar da fala
 
 
 class Transcritor(Protocol):
     rapido: bool  # dá conta de texto parcial durante a fala
     dica: str
+
+    def esperar(self, nomes: Sequence[str]) -> None:
+        """Os nomes que a pessoa pode dizer agora, somados aos do `config.toml`."""
 
     def carregar(self) -> None: ...
     def transcrever(self, audio: np.ndarray) -> Transcrito:
@@ -44,6 +49,11 @@ def _media(pares: list[tuple[float, int]]) -> float:
     return sum(c * n for c, n in pares) / peso if peso else -10.0
 
 
+def _sem_repetir(nomes: Sequence[str], palavras: tuple[str, ...]) -> list[str]:
+    fixas = {p.casefold() for p in palavras}
+    return [*(n for n in nomes if n.casefold() not in fixas), *palavras]
+
+
 class WhisperCpp:
     """`whisper-server` do whisper.cpp, num processo filho que só escuta em 127.0.0.1. O áudio vai
     e volta pela memória."""
@@ -51,13 +61,17 @@ class WhisperCpp:
     rapido = True
 
     def __init__(self, programa: Path, modelo: Path, palavras: tuple[str, ...]) -> None:
-        self._programa, self._modelo = programa, modelo
-        # Uma frase em português rende mais que a lista solta, e sem verbo de comando não vira um
-        # pedido inventado quando o modelo a repete.
-        self.dica = f"Oi, Sputnik. Aqui eu uso {', '.join(palavras)}." if palavras else ""
+        self._programa, self._modelo, self._palavras = programa, modelo, palavras
+        self.esperar(())
         self._processo: subprocess.Popen[bytes] | None = None
         self._cliente: httpx.Client | None = None
         self._fechado = False
+
+    def esperar(self, nomes: Sequence[str]) -> None:
+        # Uma frase em português rende mais que a lista solta, e sem verbo de comando não vira um
+        # pedido inventado quando o modelo a repete. O modelo dá mais peso ao fim: ali vão os do config.
+        todos = _sem_repetir(nomes, self._palavras)
+        self.dica = f"Oi, Sputnik. Aqui eu uso {', '.join(todos)}." if todos else ""
 
     def carregar(self) -> None:
         if self._fechado:
@@ -106,18 +120,20 @@ class WhisperCpp:
             w.setsampwidth(2)
             w.setframerate(TAXA)
             w.writeframes(audio.astype("<i2").tobytes())
+        dica = self.dica        # pode mudar durante o pedido
         # Sem `audio_ctx`: encurtar o contexto é mais rápido, mas o modelo entra em laço.
         resposta = self._cliente.post(
             "/inference",
             files={"file": ("fala.wav", arquivo.getvalue())},
             data={"response_format": "verbose_json", "temperature": "0", "temperature_inc": "0",
-                  "prompt": self.dica},
+                  "prompt": dica},
         )
         resposta.raise_for_status()
         partes = resposta.json().get("segments", [])
         return Transcrito(
             " ".join(p["text"].strip() for p in partes).strip(),
             _media([(p.get("avg_logprob", 0.0), max(1, len(p.get("tokens", ())))) for p in partes]),
+            dica,
         )
 
     def encerrar(self) -> None:
@@ -137,9 +153,12 @@ class FasterWhisper:
     rapido = False
 
     def __init__(self, modelo: Path, palavras: tuple[str, ...]) -> None:
-        self._caminho = modelo
-        self.dica = ", ".join(("Sputnik", *palavras))
+        self._caminho, self._palavras = modelo, palavras
         self._modelo = None
+        self.esperar(())
+
+    def esperar(self, nomes: Sequence[str]) -> None:
+        self.dica = ", ".join(("Sputnik", *_sem_repetir(nomes, self._palavras)))
 
     def carregar(self) -> None:
         from faster_whisper import WhisperModel
@@ -151,14 +170,16 @@ class FasterWhisper:
         self.transcrever(np.zeros(TAXA, np.int16))
 
     def transcrever(self, audio: np.ndarray) -> Transcrito:
+        dica = self.dica
         partes, _ = self._modelo.transcribe(
             audio.astype(np.float32) / 32768, language="pt", beam_size=1, temperature=0.0,
-            hotwords=self.dica, condition_on_previous_text=False, without_timestamps=True,
+            hotwords=dica, condition_on_previous_text=False, without_timestamps=True,
         )
         partes = [p for p in partes if p.no_speech_prob < 0.6 or p.avg_logprob > -0.5]
         return Transcrito(
             " ".join(p.text.strip() for p in partes).strip(),
             _media([(p.avg_logprob, max(1, len(p.tokens))) for p in partes]),
+            dica,
         )
 
     def encerrar(self) -> None:
