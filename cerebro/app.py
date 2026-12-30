@@ -23,6 +23,9 @@ from cerebro.ditado import Ditado, quer_ditar
 from cerebro.ferramentas.copiados import Copiados
 from cerebro.ferramentas.processos import rodar as rodar_programa
 from cerebro.ferramentas.programas import simples
+from cerebro.memoria import Memoria
+from cerebro.memoria import pediu as pediu_para_lembrar
+from cerebro.memoria import perguntou as perguntou_da_memoria
 from cerebro.navegador import Navegador
 from cerebro.nucleo.contexto import limite_de_contexto
 from cerebro.nucleo.estados import Estados
@@ -110,8 +113,9 @@ class Cerebro:
         self.gerente = Gerente(config["tarefas"], modelo, self.executor, pasta_estado / "tarefas.json",
                                limite_contexto=limite_de_contexto(config["modelo"], "maximo_tarefas"),
                                transmitir=enviar, ao_terminar=lambda t: self.maestro.avisar(t), ao_mudar=self._atualizar)
+        self.memoria = Memoria(pasta_estado / "memoria") if config["memoria"]["ativa"] else None
         self.maestro = Maestro(config, modelo, self.executor, self.gerente, self.saida, ao_mudar=self._atualizar,
-                               ao_errar=self.errar, anotar=self.historico.anotar, pausa=self._pausa)
+                               ao_errar=self.errar, anotar=self.historico.anotar, pausa=self._pausa, memoria=self.memoria)
         self.relogios = Relogios(pasta_estado / "relogios.json", enviar, self._acabou_o_tempo)
         self.ditado = Ditado()
         self.copiados = Copiados()
@@ -145,6 +149,8 @@ class Cerebro:
         if self._ferramentas is None:
             self._ferramentas = await self._juntar_ferramentas()
         self._ferramentas = [*self._ferramentas, *self.relogios.ferramentas()]
+        if self.memoria:
+            self.memoria.iniciar()
         self._ferramentas.append(o_que_eu_faco(self._ferramentas))
         # Tarefa de fundo grava o resultado em disco: conversa de outras pessoas fica fora dela.
         self.gerente.oferecer([f for f in self._ferramentas if not f.privada])
@@ -473,14 +479,32 @@ class Cerebro:
         self.estados.mudar(respondendo=False, ouvindo=False)
         if self.saida.dizendo or self._falando:
             self._fazer(self.saida.calar())
-        if direto and perguntou(texto):
-            dito, lista = contar(self._ferramentas or (), sem_card=self.tela_cheia.ligada)
+        da_memoria = direto and self.memoria is not None and perguntou_da_memoria(texto)
+        if da_memoria or direto and perguntou(texto):
+            dito, lista = self.memoria.contar() if da_memoria else contar(self._ferramentas or (), sem_card=self.tela_cheia.ligada)
             r = self.saida.nova(por_voz)
             r.acrescentar(dito)
             r.so_no_card(lista)
             r.terminar()
             return
+        if direto and self.memoria and pediu_para_lembrar(texto):
+            self._fazer(self._lembrar(texto, por_voz))
+            return
         self.maestro.pedir(texto, por_voz=por_voz)
+
+    async def _lembrar(self, texto: str, por_voz: bool) -> None:
+        """Guarda ou apaga um fato, com as palavras da pessoa e só depois do sim dela."""
+        try:
+            pedido, fazer = self.memoria.preparar(texto)
+            dito = fazer() if await self.confirmacoes.pedir(pedido) else "Tudo bem, deixei como estava."
+        except ErroDeFerramenta as e:
+            dito = str(e)
+        except OSError as e:
+            log.error("não deu para gravar a memória: %s", type(e).__name__)
+            dito = "Não consegui gravar na memória."
+        r = self.saida.nova(por_voz)
+        r.acrescentar(dito)
+        r.terminar()
 
     async def _parar_pedidos(self, por_voz: bool) -> None:
         self.confirmacoes.recusar_todas()

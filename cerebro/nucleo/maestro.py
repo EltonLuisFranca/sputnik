@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from cerebro.contratos import Ferramenta, Fonte
+from cerebro.memoria import COMBINAM, SEMPRE, Memoria
 from cerebro.nucleo.agente import conduzir
 from cerebro.nucleo.contexto import Conversa, Msg, Turno, agora, desmentido, limite_de_contexto
 from cerebro.nucleo.filtro import Chamada
@@ -100,11 +101,12 @@ def ja_apareceu(turno: Turno) -> bool:
 class Maestro:
     def __init__(self, config: dict[str, dict[str, Any]], modelo: Modelo, executor: Executor, gerente: Gerente,
                  saida: Saida, *, ao_mudar: Callable[[], None], ao_errar: Callable[[str, str], None],
-                 anotar: Callable[[str, str], None], pausa: Callable[[], bool]):
+                 anotar: Callable[[str, str], None], pausa: Callable[[], bool], memoria: Memoria | None = None):
         self._c = config["conversa"]
         self._modelo = modelo
         self._executor = executor
         self._gerente = gerente
+        self._memoria = memoria
         self._saida = saida
         self._ao_mudar = ao_mudar
         self._ao_errar = ao_errar
@@ -126,6 +128,7 @@ class Maestro:
         nomes = {f.nome for f in self._ferramentas}
         self._instrucoes = "\n".join([INSTRUCOES, *(linha for nome, linha in SOBRE.items() if nome in nomes)])
         custo = tamanho_das(self._ferramentas) + len(self._instrucoes) + 2000      # 2000: as ferramentas de tarefa
+        custo += SEMPRE + COMBINAM if self._memoria else 0
         self.conversa.limite = max(4000, self.limite_contexto - custo)
 
     @property
@@ -145,7 +148,8 @@ class Maestro:
         self._ultimo = time.monotonic()
         self._anotar("pessoa", texto)
         em_andamento = self._gerente.resumo(self.conversa.externo) or "nenhuma"
-        turno = self.conversa.novo(Msg("user", texto, nota=f"Agora: {agora()}. Tarefas em andamento: {em_andamento}."))
+        lembra = self._memoria.combina(texto) if self._memoria else ""
+        turno = self.conversa.novo(Msg("user", texto, nota=f"Agora: {agora()}. Tarefas em andamento: {em_andamento}.{lembra}"))
         a = Atendimento(texto, por_voz, turno, self._saida.nova(por_voz))
         self.atendimentos.append(a)
         a.execucao = asyncio.create_task(self._atender(a), name="pedido")
@@ -203,9 +207,10 @@ class Maestro:
                 a.falou = False
                 self._ao_mudar()
 
+            instrucoes = self._instrucoes + (self._memoria.sobre() if self._memoria else "")
             final = await conduzir(
                 self._modelo, self._executor, sessao, ferramentas, passos=int(self._c["passos"]),
-                montar=lambda: [{"role": "system", "content": self._instrucoes}, *self.conversa.montar(a.turno)],
+                montar=lambda: [{"role": "system", "content": instrucoes}, *self.conversa.montar(a.turno)],
                 anotar=a.turno.anotar, prioridade=AO_VIVO, fontes=a.fontes, ao_texto=ao_texto, ao_agir=ao_agir)
             if not final:
                 a.agindo = False
@@ -214,6 +219,8 @@ class Maestro:
                 a.resposta.separar()
                 a.resposta.acrescentar(correcao)
                 a.turno.msgs[-1].texto += " " + correcao
+            elif self._memoria:
+                self._memoria.aprender(a.texto, a.turno.msgs)
         except asyncio.CancelledError:
             self._fechar_turno(a, a.resposta.texto + " (interrompido pela pessoa)")
             raise

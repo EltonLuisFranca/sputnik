@@ -30,7 +30,7 @@ _LISTA = (
     ({"o_que_eu_faco", "info_sistema"}, "cuidar de várias tarefas ao mesmo tempo", "enquanto isso, pesquisa outra coisa"),
     ({"tela_cheia"}, "abrir em tela cheia", "usa o modo tela cheia"),
 )
-_SEMPRE = (("escrever o que você dita", "modo ditado"),)
+_SEMPRE = (("escrever o que você dita", "modo ditado"), ("lembrar do que você me conta", "lembra que eu prefiro o Zen"))
 
 _PERGUNTA = re.compile(
     r"^(?:(?:me|entao|e|ai|agora|entendi|sputnik|tudo|quais|qual|voce|pode|consegue|ok|beleza|certo) )*"

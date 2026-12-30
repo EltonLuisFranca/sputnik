@@ -68,7 +68,7 @@ if [ -d "$dados/modelos" ] && pergunta "   Apagar os modelos baixados, de voz e 
     faz rm -rf "$dados/modelos"
 fi
 if [ -d "$config" ] && pergunta "   Apagar a configuração em $config?" n; then faz rm -rf "$config"; fi
-if [ -d "$estado" ] && pergunta "   Apagar o histórico e a posição do card em $estado?" n; then faz rm -rf "$estado"; fi
+if [ -d "$estado" ] && pergunta "   Apagar o histórico, a memória e a posição do card em $estado?" n; then faz rm -rf "$estado"; fi
 if [ -d "$dados/ferramentas" ] && [ ! -d "$dados/modelos" ]; then faz rm -rf "$dados/ferramentas"; fi
 [ "$simular" = sim ] || rmdir "$dados" 2>/dev/null || true
 

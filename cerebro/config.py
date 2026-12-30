@@ -52,6 +52,7 @@ PADRAO: dict[str, dict[str, Any]] = {
         # aqui: vale só o que o sistema guarda, num arquivo que a conta do usuário não altera.
         "liberadas": [],
     },
+    "memoria": {"ativa": True},       # os arquivos ficam em ~/.local/state/sputnik/memoria
     "historico": {"guardar": True, "limite_kb": 1024},
     "registro": {"nivel": "INFO"},
 }

@@ -158,6 +158,17 @@ Se todas as últimas chamadas falham e a resposta do modelo não conta isso, `de
 - "Para", "cancela" ou "deixa pra lá" no meio do trabalho interrompe.
 - Com um modelo de 8B, a conclusão ainda pode sair errada, principalmente ao procurar algo em código.
 
+## Memória
+
+`cerebro/memoria.py` guarda lembranças em `~/.local/state/sputnik/memoria`, em arquivos de texto que a pessoa pode abrir, corrigir e apagar. Cada linha é uma lembrança; as que começam com `#` ou `>` são ignoradas. `[memoria] ativa = false` desliga.
+
+- `sobre-voce.md`: o que ela contou de si, nas palavras dela. Vai em todo pedido, até `SEMPRE` caracteres; o que passar disso é procurado, como os outros arquivos.
+- `aprendi.md`: quando `executar` falha e a correção funciona no mesmo pedido, o par é guardado sozinho. Só em pedido que usou apenas ferramentas locais (`_LOCAIS`): nada vindo de site, mensagem ou arquivo alheio entra. O que parece segredo fica de fora.
+- Outros `.md` postos na pasta também são consultados. O código procura o que combina com o pedido (`combina`) e põe só isso na nota que vai antes dele.
+- O modelo recebe só o comando que funcionou. Com o errado à vista, ele o copiava outra vez.
+- "Lembra que…", "me chama de…", "quando eu falar X, é Y" e "esquece que…" são reconhecidos em código (`pediu`), e nada muda sem autorização no card. "O que você sabe sobre mim?" também dispensa o modelo. Uma ferramenta para isso foi tentada e retirada: o modelo de 8B guardava "cansado", consultava a memória em pergunta comum e, ao ouvir "esquece", mandava guardar.
+- Em 30/12/2026, com o modelo de verdade e comandos simulados, um pedido repetido depois de aprendido acertou de primeira em 8 de 8 vezes.
+
 ## "O que você consegue fazer?"
 
 `cerebro/capacidades.py` responde sem o modelo, que de memória inventava. A resposta sai das ferramentas ligadas naquele momento: ao criar uma ferramenta nova, acrescente uma linha na lista.
