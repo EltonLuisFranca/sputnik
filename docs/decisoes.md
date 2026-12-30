@@ -90,6 +90,14 @@ Em 28/12/2026 o Hyprland caiu porque a memória de vídeo acabou: a mesma placa 
 - `modelo.folga_da_placa_mb` (1200) é o que o modelo nunca ocupa ao carregar; se não couber, parte dele fica no processador;
 - se a memória livre cair abaixo da metade da folga, o Sputnik solta o modelo, e o próximo pedido o carrega de novo com o que couber (`cerebro/nucleo/placa.py`).
 
+## Carga do modelo (30/12/2026)
+
+Os modelos do Ollama ficavam num HD, e pôr o do Sputnik na placa levava 112 s, depois de cada meia hora parado. Agora:
+
+- o modelo em uso tem uma cópia no NVMe, em `~/.local/share/sputnik/modelos/ollama`. Os outros aparecem lá como atalhos para o HD. Quem aponta para essa pasta é `OLLAMA_MODELS`, em `~/.config/sputnik/ollama.env`; sem essa linha, vale de novo `~/.ollama/models`;
+- modelo novo baixado com o Ollama do Sputnik vai para o NVMe;
+- ao ouvir "Sputnik", se o modelo saiu da placa, ele começa a carregar enquanto a pessoa ainda fala (`Ollama.adiantar`). `modelo.aquecer = false` desliga.
+
 ## Dentro da Waybar (29/12/2026)
 
 O usuário quis o Sputnik na barra. A Waybar não informa onde cada módulo está, e a barra dele muda de largura, então desenhar o card por cima do lugar certo não daria: ele sairia do lugar. Por isso são módulos de verdade (`sistema/barra-waybar`, com a configuração no começo do arquivo), ligados ao mesmo socket do card. O card encaixado vira uma ilha centralizada em cima da barra e não pode ser arrastado. `sistema/barra-mouse` é um módulo CFFI da Waybar, invisível, que informa a largura do pedaço da barra, de onde a ilha nasce. Ele já abriu a ilha só de passar o mouse; o usuário testou e preferiu o clique. A moldura e o cabeçalho da ilha continuam pretos, como a barra; a cor e as ondas ficam num quadro dentro dela: laranja (`corIlha`) no Sputnik, a cor da capa na música, azul (`corCalendario`) no calendário, roxo (`corNotificacoes`) nas notificações; com `barra: 0` ele volta a flutuar onde estava.

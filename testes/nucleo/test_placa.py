@@ -72,3 +72,15 @@ async def test_pedido_durante_a_carga_espera_e_nao_recarrega(tmp_path):
     await o.gerar([])
     await aquecendo
     assert len(pedidos) == 2 and not any("num_gpu" in p["options"] for p in pedidos)
+
+
+async def test_ao_ouvir_o_nome_so_carrega_se_o_modelo_saiu_da_placa(tmp_path):
+    for nome, carregado, conferido, carregou in (("fora", [], True, True), ("sem_conferir", [], False, False),
+                                                 ("na_placa", [{"name": NOME, "size": 1, "size_vram": 1}], True, False)):
+        pedidos: list = []
+        o = montar(tmp_path / nome, 10000, carregado, pedidos)
+        if conferido:
+            await o.verificar()
+        await asyncio.gather(o.adiantar(), o.adiantar())
+        assert bool(pedidos) is carregou, nome
+        assert all(p["options"] == {"num_ctx": PADRAO["modelo"]["contexto"]} for p in pedidos)

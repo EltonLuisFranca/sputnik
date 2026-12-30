@@ -204,6 +204,11 @@ class Ollama:
         except httpx.HTTPError:
             pass        # quem percebe a queda é o próximo pedido ou a vigia
 
+    async def adiantar(self) -> None:
+        """Ouviu o nome: se o modelo saiu da placa, ele já vai voltando enquanto a pessoa fala."""
+        if self._capacidades is not None and not self._carga.locked() and await self._carregado() == {}:
+            await self.aquecer()
+
     async def gerar(self, mensagens: list[dict[str, Any]], ferramentas: Sequence[Ferramenta] = (), *,
                     prioridade: int = AO_VIVO, ao_texto: Callable[[str], None] | None = None,
                     pensar: bool = False) -> Geracao:

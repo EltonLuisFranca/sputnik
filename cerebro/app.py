@@ -644,6 +644,8 @@ class Cerebro:
         self._fazer(self.saida.calar())
         self.estados.mudar(ouvindo=True)
         self._daqui_a("ouvindo", OUVINDO_MAXIMO, self.desistiu)
+        if self._ollama and self.config["modelo"]["aquecer"]:
+            self._fazer(self._ollama.adiantar())
 
     def parcial(self, texto: str) -> None:
         self._parcial = texto

@@ -18,7 +18,7 @@ PADRAO: dict[str, dict[str, Any]] = {
         "contexto": 12288,            # num_ctx
         "folga_da_placa_mb": 1200,    # memória de vídeo que o modelo nunca ocupa: é a da tela; 0 desliga
         "manter_carregado": "30m",    # keep_alive; "0" descarrega logo após responder
-        "aquecer": True,              # carrega o modelo ao iniciar
+        "aquecer": True,              # carrega o modelo ao iniciar e ao ouvir "Sputnik"
         "simultaneos": 1,             # pedidos ao mesmo tempo no servidor
         "temperatura": 0.3,
         "maximo_conversa": 2048,      # tokens de cada resposta (num_predict), com o raciocínio incluído

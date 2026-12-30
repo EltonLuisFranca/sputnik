@@ -64,7 +64,7 @@ if [ -L "$comando" ] && [ "$(readlink "$comando")" = "$programa/sistema/sputnik"
 faz rm -rf "$programa" "$programa.novo" "$programa.velho" "$dados/ambiente" "$dados/qml" "$dados/barra"
 
 titulo "Seus dados"
-if [ -d "$dados/modelos" ] && pergunta "   Apagar os modelos de voz ($(du -sh "$dados/modelos" | cut -f1))?" n; then
+if [ -d "$dados/modelos" ] && pergunta "   Apagar os modelos baixados, de voz e de linguagem ($(du -sh "$dados/modelos" | cut -f1))?" n; then
     faz rm -rf "$dados/modelos"
 fi
 if [ -d "$config" ] && pergunta "   Apagar a configuração em $config?" n; then faz rm -rf "$config"; fi
