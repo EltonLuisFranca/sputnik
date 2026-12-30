@@ -86,7 +86,7 @@ Pedidos do usuário em 28/12/2026. `cerebro/relogio.py` guarda a hora de início
 | faster-whisper medium, CPU | 3.508 ms | 17,4% |
 | faster-whisper turbo, CPU | 4.680 ms | 10,5% |
 
-Com os nomes do momento na dica (medido em 30/12/2026, 20 comandos sintéticos em 3 condições de ritmo e ruído): erro por palavra de 33,9% para 27,9%; em 12 frases comuns, de 12,2% para 9,9%; nenhum ruído virou pedido em 24. Busca mais larga (`beam_size` 5) não ajudou. Corrigir o texto depois, com o modelo de linguagem, foi descartado: consertou 3 de 31 frases erradas e estragou 4 de 35 certas ("gastei no Uzuno" virou "no Spotify").
+Com os nomes do momento na dica (medido em 30/12/2026, 20 comandos sintéticos em 3 condições de ritmo e ruído): erro por palavra de 33,9% para 27,9%; em 12 frases comuns, de 12,2% para 9,9%; nenhum ruído virou pedido em 24. Busca mais larga (`beam_size` 5) não ajudou. Corrigir o texto depois, com o modelo de linguagem, foi descartado: consertou 3 de 31 frases erradas e estragou 4 de 35 certas (trocou o nome de um serviço por outro).
 
 ## Ordens de conversa e ajustes
 
