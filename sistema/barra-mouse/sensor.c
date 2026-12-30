@@ -6,7 +6,8 @@
 //   "cffi/sputnik": {
 //     "module_path": "<casa>/.local/share/sputnik/barra/libsputnikbarra.so",
 //     "modulos": "custom-sputnik custom-media clock custom-notifications",
-//     "comando": "<casa>/.local/share/sputnik/programa/sistema/barra-waybar medida"
+//     "comando": "<casa>/.local/share/sputnik/programa/sistema/barra-waybar medida",
+//     "barrinhas": "redondas"      (opcional: mais grossas e de pontas redondas, na onda e na música)
 //   }
 //
 // Roda: comando <largura da parte da barra onde os módulos estão>
@@ -37,12 +38,13 @@ enum { MAXIMO = 8, PROCURAR_MS = 400, TENTATIVAS = 25, COMPASSO_MS = 40 };
 enum { BANDAS = 64, LADO = 24, LIGAR_S = 3, LINHA_MAXIMA = 1 << 22 };
 static const char ONDE[] = "custom-sputnik";        // o módulo onde a onda aparece
 static const char MUSICA[] = "custom-media";        // e o das barrinhas da música
-static const double BARRA = 2, VAO = 2;             // largura de cada barrinha e o espaço entre elas
+static const double VAO = 2;                        // o espaço entre as barrinhas
 
 typedef struct {
     GtkWidget *raiz;
     char **modulos;
     char *comando, *socket;
+    gboolean redondas;
     GtkWidget *caixas[MAXIMO];      // fica NULL sozinho se a Waybar destruir o módulo antes de nós
     guint procura;
     int tentativas;
@@ -116,26 +118,32 @@ static double banda(const Sensor *s, int i, int n) {
     return pow(CLAMP(maior, 0, 1), 0.7);        // a barra é baixa: realça a voz fraca
 }
 
-static int de_um_lado(GtkWidget *w) {
-    return CLAMP((int)((gtk_widget_get_allocated_width(w) - 6) / (BARRA + VAO) + 1) / 2, 1, LADO);
+static double grossura(const Sensor *s) {
+    return s->redondas ? 3 : 2;
+}
+
+static int de_um_lado(const Sensor *s, GtkWidget *w) {
+    int cabem = (gtk_widget_get_allocated_width(w) - (s->redondas ? 0 : 6) + VAO) / (grossura(s) + VAO);
+    return CLAMP((cabem + 1) / 2, 1, LADO);
 }
 
 static gboolean desenhar(GtkWidget *w, cairo_t *cr, gpointer dados) {
     Sensor *s = dados;
     if (!s->escutando)
         return FALSE;       // o texto da Waybar
-    double l = gtk_widget_get_allocated_width(w), a = gtk_widget_get_allocated_height(w), alto = MIN(a - 6, 20);
+    double l = gtk_widget_get_allocated_width(w), a = gtk_widget_get_allocated_height(w), alto = MIN(a - 6, s->redondas ? 15 : 20);
+    double barra = grossura(s);
     GtkStyleContext *estilo = gtk_widget_get_style_context(w);
     GdkRGBA cor;
     gtk_render_background(estilo, cr, 0, 0, l, a);
     gtk_style_context_get_color(estilo, gtk_style_context_get_state(estilo), &cor);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-    int n = de_um_lado(w);
+    int n = de_um_lado(s, w);
     for (int i = 1 - n; i < n; i++) {
-        double v = s->niveis[ABS(i)], x = l / 2 + i * (BARRA + VAO), meia = MAX(0, v * alto - BARRA) / 2;
-        double apaga = 1 - 0.45 * ABS(i) / n;           // as pontas somem aos poucos
+        double v = s->niveis[ABS(i)], x = l / 2 + i * (barra + VAO), meia = MAX(0, v * alto - barra) / 2;
+        double apaga = s->redondas ? 1 : 1 - 0.45 * ABS(i) / n;     // as pontas somem aos poucos
         for (int brilho = 1; brilho >= 0; brilho--) {   // um halo por trás, mais forte com a voz
-            cairo_set_line_width(cr, brilho ? BARRA + 3 : BARRA);
+            cairo_set_line_width(cr, brilho ? barra + 3 : barra);
             cairo_set_source_rgba(cr, cor.red, cor.green, cor.blue, cor.alpha * apaga * (brilho ? 0.28 * v : 1));
             cairo_move_to(cr, x, a / 2 - meia);
             cairo_line_to(cr, x, a / 2 + meia + 0.01);
@@ -152,7 +160,7 @@ static gboolean andar(GtkWidget *w, GdkFrameClock *relogio, gpointer dados) {
     double dt = s->antes ? CLAMP((agora - s->antes) / 1e6, 0, 0.05) : 0.016;
     s->antes = agora;
     gboolean mexe = FALSE;
-    int n = de_um_lado(w);
+    int n = de_um_lado(s, w);
     for (int i = 0; i < LADO; i++) {
         double alvo = i < n ? banda(s, i, n) : 0;
         // sobe depressa, desce macio
@@ -180,22 +188,31 @@ static void animar(Sensor *s) {
 
 // ── a música ──
 
-// Três barras do tamanho das do ícone, que parecem ganhar vida. Não ouvem o som: é só um desenho.
+// Três barras do tamanho das do ícone, ou quatro redondas, que parecem ganhar vida. Não ouvem o som: é só um desenho.
 static gboolean desenhar_musica(GtkWidget *w, cairo_t *cr, gpointer dados) {
     Sensor *s = dados;
     if (!s->compasso)
         return FALSE;       // o ícone da Waybar
-    static const double RITMO[3][2] = {{5.3, 2.1}, {6.7, 3.4}, {4.6, 2.9}};
+    static const double RITMO[4][2] = {{5.3, 2.1}, {6.7, 3.4}, {4.6, 2.9}, {6.1, 2.5}};
     double l = gtk_widget_get_allocated_width(w), a = gtk_widget_get_allocated_height(w), t = g_get_monotonic_time() / 1e6;
     GtkStyleContext *estilo = gtk_widget_get_style_context(w);
     GdkRGBA cor;
     gtk_render_background(estilo, cr, 0, 0, l, a);
     gtk_style_context_get_color(estilo, gtk_style_context_get_state(estilo), &cor);
     gdk_cairo_set_source_rgba(cr, &cor);
-    double x = floor(l / 2 - 4.5), chao = floor(a / 2 + 5);
-    for (int i = 0; i < 3; i++) {
-        double v = 0.58 + 0.27 * sin(t * RITMO[i][0] + i * 2) + 0.15 * sin(t * RITMO[i][1] * 3.7 + i), alto = MAX(2, v * 12);
-        cairo_rectangle(cr, x + i * 4, chao - alto, 3, alto);
+    int quantas = s->redondas ? 4 : 3, passo = s->redondas ? 5 : 4;
+    double x = floor(l / 2 - (quantas * passo - (passo - 3)) / 2.0), chao = floor(a / 2 + (s->redondas ? 7 : 5));
+    for (int i = 0; i < quantas; i++) {
+        double v = 0.58 + 0.27 * sin(t * RITMO[i][0] + i * 2) + 0.15 * sin(t * RITMO[i][1] * 3.7 + i);
+        double alto = MAX(s->redondas ? 3 : 2, v * (s->redondas ? 14 : 12));
+        if (s->redondas) {
+            cairo_new_sub_path(cr);
+            cairo_arc(cr, x + i * passo + 1.5, chao - alto + 1.5, 1.5, G_PI, 0);
+            cairo_arc(cr, x + i * passo + 1.5, chao - 1.5, 1.5, 0, G_PI);
+            cairo_close_path(cr);
+        } else {
+            cairo_rectangle(cr, x + i * passo, chao - alto, 3, alto);
+        }
     }
     cairo_fill(cr);
     return TRUE;
@@ -359,11 +376,14 @@ static gboolean procurar(gpointer dados) {
 
 void *wbcffi_init(const wbcffi_init_info *info, const wbcffi_config_entry *config, size_t quantas) {
     const char *modulos = "custom-sputnik", *comando = NULL, *socket = NULL;
+    gboolean redondas = FALSE;
     for (size_t i = 0; i < quantas; i++) {
         if (strcmp(config[i].key, "modulos") == 0)
             modulos = config[i].value;
         else if (strcmp(config[i].key, "comando") == 0)
             comando = config[i].value;
+        else if (strcmp(config[i].key, "barrinhas") == 0)
+            redondas = strcmp(config[i].value, "redondas") == 0;
         else if (strcmp(config[i].key, "socket") == 0)      // só para testes
             socket = config[i].value;
     }
@@ -373,6 +393,7 @@ void *wbcffi_init(const wbcffi_init_info *info, const wbcffi_config_entry *confi
     s->raiz = GTK_WIDGET(info->get_root_widget(info->obj));
     s->modulos = g_strsplit(modulos, " ", MAXIMO);
     s->comando = g_strdup(comando);
+    s->redondas = redondas;
     s->socket = socket ? g_strdup(socket) : g_build_filename(g_get_user_runtime_dir(), "sputnik", "cerebro.sock", NULL);
     s->resto = g_string_new(NULL);
     s->fd = -1;

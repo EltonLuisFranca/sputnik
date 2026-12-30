@@ -15,6 +15,9 @@
     "on-click": "~/.local/share/sputnik/programa/sistema/barra-waybar abrir custom-media"
   }
 
+"musica tocando" some enquanto nada toca, e "musica nome" escreve o nome da faixa em vez do ícone. Ao piscar, o módulo
+do Sputnik ganha também a classe "piscando", para quem desenha os olhos por CSS.
+
 Também abrem uma página: abrir clock (calendário) e abrir custom-notifications.
 
 Para o card crescer da barra em vez de flutuar, em ~/.config/sputnik/card.json: "barra" (altura em pixels),
@@ -102,6 +105,7 @@ class Barra:
 
     def desenhar(self, agora):
         s, quadro = self.situacao, int(agora / QUADRO)
+        classe = s
         match s:
             case "ouvindo" | "percebeu":
                 texto = onda(self.bandas)
@@ -122,10 +126,12 @@ class Barra:
             case "desligado":
                 texto = PISCADA
             case _:
-                texto = PISCADA if quadro % 47 == 0 else OLHOS
+                texto = OLHOS
+                if quadro % 47 == 0:
+                    texto, classe = PISCADA, [s, "piscando"]
         dica = "\n".join([DICAS[s], *(f"• {t}" for t in self.tarefas.values()),
                           "", "Clique: abrir ou fechar", "Botão do meio: ligar ou desligar o microfone"])
-        return {"text": texto, "class": s, "tooltip": html.escape(dica)}
+        return {"text": texto, "class": classe, "tooltip": html.escape(dica)}
 
     def botao(self, _agora):
         return {"text": "■" if self.ocupado else "", "class": "parar", "tooltip": "Parar o que o Sputnik está fazendo"}
@@ -197,16 +203,20 @@ def acompanhar(desenho):
             time.sleep(max(0, QUADRO / 2 - (time.time() - agora)))
 
 
-def musica(linha):
-    """O ícone do Spotify, a partir de "situação|faixa". Tocando, o complemento em C o troca por barrinhas."""
+def musica(linha, modo=""):
+    """O ícone do Spotify, a partir de "situação|faixa". Tocando, o complemento em C o troca por barrinhas.
+    Sem texto, a Waybar esconde o módulo: é o que os modos "tocando" e "nome" fazem com a música parada."""
     situacao, _, faixa = linha.partition("|")
     classe = {"Playing": "playing", "Paused": "paused"}.get(situacao, "stopped")
-    return {"text": "\U000F0EA2", "class": classe, "tooltip": "Spotify fechado" if classe == "stopped" else html.escape(faixa)}
+    texto = html.escape(faixa.rpartition(" — ")[0] or faixa) if modo == "nome" else "\U000F0EA2"
+    if modo and classe != "playing":
+        texto = ""
+    return {"text": texto, "class": classe, "tooltip": "Spotify fechado" if classe == "stopped" else html.escape(faixa)}
 
 
-def acompanhar_musica():
+def acompanhar_musica(modo=""):
     def escrever(linha):
-        print(json.dumps(musica(linha), ensure_ascii=False), flush=True)
+        print(json.dumps(musica(linha, modo), ensure_ascii=False), flush=True)
     escrever("")
     with subprocess.Popen(["playerctl", "-p", "spotify", "-F", "metadata", "--format", "{{status}}|{{title}} — {{artist}}"],
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as toca:
@@ -243,8 +253,8 @@ if __name__ == "__main__":
                 acompanhar("desenhar")
             case ["botao"]:
                 acompanhar("botao")
-            case ["musica"]:
-                acompanhar_musica()
+            case ["musica"] | ["musica", "tocando" | "nome"]:
+                acompanhar_musica(*sys.argv[2:])
             case ["abrir", *modulo] if len(modulo) < 2:
                 sys.exit(subprocess.run([*IPC, "barra", *(modulo or ["custom-sputnik"])], check=False).returncode)
             case ["parar"]:

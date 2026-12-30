@@ -48,6 +48,12 @@ def test_situacoes_e_botao_de_parar(barra):
     assert ver(t="estado", estado="pensando") == ("desligado", "")
 
 
+def test_ao_piscar_avisa_o_css(barra):
+    aberto, fechado = barra.desenhar(0.15), barra.desenhar(0.05)
+    assert (aberto["class"], fechado["class"]) == ("repouso", ["repouso", "piscando"])
+    assert aberto["text"] != fechado["text"]
+
+
 def test_onda_e_relogio(modulo, barra):
     assert modulo.onda([]) == "▁▁▁▁▁" and modulo.onda([1, 1, 0.5, 0.5, 0, 0]) == "▁▅█▅▁"
     assert modulo.onda([9, -1, float(0)]) == "▁▁█▁▁"
@@ -91,6 +97,9 @@ def test_musica(modulo):
     m = modulo.musica("Playing|Tom & Jerry | ao vivo — <b>")
     assert (m["class"], m["tooltip"]) == ("playing", "Tom &amp; Jerry | ao vivo — &lt;b&gt;")
     assert modulo.musica("Paused|x — y")["class"] == "paused"
+    for modo, texto in (("tocando", m["text"]), ("nome", "Tom &amp; Jerry | ao vivo")):
+        assert modulo.musica("Playing|Tom & Jerry | ao vivo — <b>", modo)["text"] == texto
+        assert modulo.musica("Paused|x — y", modo)["text"] == ""        # a Waybar esconde o módulo
 
 
 def test_musica_encerra_o_playerctl_com_a_barra(tmp_path):
