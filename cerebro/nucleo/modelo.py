@@ -6,6 +6,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -99,6 +100,8 @@ def descrever_ferramenta(f: Ferramenta) -> dict[str, Any]:
 
 
 CHAMADAS_DEMAIS = 8
+# O modelo errou a escrita da chamada, e o Ollama devolve isso como falha dele (500). Não é: basta refazer.
+_MAL_ESCRITA = re.compile(r"looks like (?:object|array)|can't find closing|tool call|unexpected end of JSON|invalid character", re.I)
 PENSAR_ATE = 300     # tokens de raciocínio para julgar o resultado de um comando: uns 6 segundos
 
 
@@ -304,11 +307,18 @@ class Ollama:
         try:
             async with self._http.stream("POST", "/api/chat", json=corpo) as r:
                 if r.status_code != 200:
-                    raise _erro(r.status_code, (await r.aread())[:2000].decode("utf-8", "replace"))
+                    motivo = (await r.aread())[:2000].decode("utf-8", "replace")
+                    if r.status_code == 500 and _MAL_ESCRITA.search(motivo):
+                        g.malformada = True
+                        return g
+                    raise _erro(r.status_code, motivo)
                 async for linha in r.aiter_lines():
                     if not linha:
                         continue
                     dado = json.loads(linha)
+                    if dado.get("error") and _MAL_ESCRITA.search(str(dado["error"])):
+                        g.malformada = not g.chamadas
+                        return g
                     if dado.get("error"):
                         raise _erro(500, str(dado["error"]))
                     msg = dado.get("message") or {}

@@ -57,8 +57,15 @@ class Msg:
         return len(self.texto) + len(self.nota) + extra + 20
 
 
-def do_resultado(chamada: Chamada, r: Resultado) -> Msg:
+CORRIGIR = ("[O comando falhou: não diga que deu certo. Pense no que o erro acima quer dizer. Se dá para resolver, chame a ferramenta de "
+            "novo com o comando corrigido, nunca igual; nome com espaço vai como é, sem barra nem aspas. Se não sabe a causa, olhe com investigar. Se não tem conserto, conte à "
+            "pessoa o que deu errado.]")
+
+
+def do_resultado(chamada: Chamada, r: Resultado, corrigir: bool = False) -> Msg:
     # O modelo pequeno lia o erro e dizia que tinha dado certo. O aviso no fim, colado na resposta dele, evita isso.
+    if corrigir:
+        return Msg("tool", f"ERRO: {r.texto}\n{CORRIGIR}", r.externo, ferramenta=chamada.nome)
     texto = r.texto if r.ok else f"ERRO: {r.texto}\n[A chamada falhou: não diga que deu certo. Conte à pessoa o que está " \
                                  "escrito acima, ou faça a pergunta que falta.]"
     return Msg("tool", texto, r.externo, ferramenta=chamada.nome)

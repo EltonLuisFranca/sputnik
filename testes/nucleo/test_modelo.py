@@ -59,6 +59,15 @@ async def test_falta_de_memoria_tem_mensagem_clara():
         await ollama(servidor(linhas({"error": "model requires more system memory"}))).gerar([])
 
 
+async def test_chamada_mal_escrita_nao_e_falha_do_servidor():
+    erro = {"error": "Value looks like object, but can't find closing '}' symbol"}
+
+    def recusa(r: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"capabilities": ["tools"]}) if r.url.path == "/api/show" else httpx.Response(500, json=erro)
+    assert (await ollama(recusa).gerar([])).malformada
+    assert (await ollama(servidor(linhas({"message": {"content": "Vou criar."}}, erro))).gerar([])).malformada
+
+
 async def test_conversa_toma_a_vez_da_tarefa():
     ordem, fila = [], Fila(1)
 

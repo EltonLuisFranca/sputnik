@@ -12,12 +12,13 @@ from cerebro.contratos import Ferramenta, Fonte, Resultado
 from cerebro.nucleo.contexto import Msg, do_resultado
 from cerebro.nucleo.filtro import Chamada
 from cerebro.nucleo.modelo import Geracao, Modelo
-from cerebro.nucleo.politica import FALHAS_IGUAIS, DesistiuPorFalhas, Executor, Sessao
+from cerebro.nucleo.politica import FALHAS_IGUAIS, RECUSADO, DesistiuPorFalhas, Executor, Sessao
 
 CHAMADAS_POR_PASSO = 8
+TENTATIVAS = 4      # comandos que falharam num pedido: cada correção pede outra autorização à pessoa
 # Anunciar o próximo passo e parar por aí: "vou olhar os registros."
 _PROMETEU = re.compile(r"\b(?:vou|deixa eu|deixe-me|preciso) (?:\w+ ){0,2}?(?:continuar|rolar|clicar|entrar|acessar|pesquisar|ler|ver|olhar|procurar|verificar|buscar|conferir|checar|"
-                       r"investigar|tentar|analisar)\b[^.!?]*[.!…]*\s*$|\b(?:procurando|verificando|investigando)\b[^.!?]*[.…]*\s*$", re.I)
+                       r"investigar|tentar|analisar|corrigir|rodar|executar)\b[^.!?]*[.!…]*\s*$|\b(?:procurando|verificando|investigando)\b[^.!?]*[.…]*\s*$", re.I)
 
 # "Aberto. Agora abrindo o segundo vídeo.": disse que fez, sem ter chamado nada.
 _FAZENDO = re.compile(r"\bagora,? (?:estou |vou )?(?:abri|clica|busca|procura|coloca|toca|escolhe|pesquisa|entra|acessa)(?:ndo|r)\b[^.!?]*[.!…]*\s*$", re.I)
@@ -94,7 +95,7 @@ async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferrament
                    ao_texto: Callable[[str], None] | None = None,
                    ao_agir: Callable[[list[Chamada]], None] | None = None) -> str:
     """Devolve o texto final. Pode levantar DesistiuPorFalhas e os erros do modelo."""
-    malformadas = vazias = prometidas = 0
+    malformadas = vazias = prometidas = erros = 0
     julgar: dict[str, bool] = {}
     olhando = navegou = conferida = agiu = ecoou = False
     lido: list[str] = []
@@ -133,7 +134,13 @@ async def conduzir(modelo: Modelo, executor: Executor, sessao: Sessao, ferrament
                 ao_agir(chamadas)
 
             def terminou(c: Chamada, r: Resultado) -> None:
-                anotar(do_resultado(c, r))
+                nonlocal erros, olhando, julgar
+                corrigir = False
+                if c.nome == "executar" and not r.ok and r.texto != RECUSADO.texto:     # um "não" da pessoa não se corrige
+                    erros += 1
+                    if corrigir := erros < TENTATIVAS:
+                        olhando, julgar = True, {"pensar": True}
+                anotar(do_resultado(c, r, corrigir))
                 lido.append(r.texto)
                 for f in r.fontes:
                     fontes.setdefault(f.url, f)

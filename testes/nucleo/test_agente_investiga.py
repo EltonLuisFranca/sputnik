@@ -4,10 +4,11 @@ import pytest
 from falsos_nucleo import ModeloFalso, chamar, dizer
 
 from cerebro.contratos import Resultado
-from cerebro.nucleo.agente import _FAZENDO, _PROMETEU, _sensatas, conduzir, sem_base
-from cerebro.nucleo.contexto import Msg
+from cerebro.nucleo.agente import _FAZENDO, _PROMETEU, TENTATIVAS, _sensatas, conduzir, sem_base
+from cerebro.nucleo.contexto import CORRIGIR, Msg
 from cerebro.nucleo.filtro import Chamada
 from cerebro.nucleo.modelo import AO_VIVO
+from cerebro.nucleo.politica import RECUSADO
 
 
 @pytest.mark.parametrize("texto, promete", [
@@ -62,3 +63,37 @@ async def test_nota_interna_nunca_e_falada():
     final = await conduzir(modelo, None, None, (), montar=lambda: [x for m in msgs for x in m.para_modelo()], anotar=msgs.append,
                            passos=8, prioridade=AO_VIVO, fontes={}, ao_texto=dito.append)
     assert "".join(dito).strip() == final == "Agora sim, oi."
+
+
+async def _com_comandos(roteiro, resultados):
+    """Roda o laço com resultados combinados. Devolve a resposta, o que o modelo leu e em que passos ele raciocinou."""
+    class Comandos:
+        async def executar_varias(self, ferramentas, chamadas, sessao, terminou):
+            for c in chamadas:
+                terminou(c, resultados.pop(0))
+
+    class Modelo(ModeloFalso):
+        async def gerar(self, *a, pensar=False, **k):
+            pensou.append(pensar)
+            return await super().gerar(*a, **k)
+    msgs, pensou = [Msg("user", "cria a pasta")], []
+    final = await conduzir(Modelo(roteiro), Comandos(), None, (), montar=lambda: [x for m in msgs for x in m.para_modelo()],
+                           anotar=msgs.append, passos=12, prioridade=AO_VIVO, fontes={})
+    return final, [m.texto for m in msgs if m.papel == "tool"], pensou
+
+
+async def test_comando_que_falha_e_pensado_e_corrigido():
+    ruim, bom = chamar("executar", argumentos=["mkdir", "a/b"]), chamar("executar", argumentos=["mkdir", "-p", "a/b"])
+    final, lidos, pensou = await _com_comandos(
+        [ruim, dizer("Faltou a pasta de cima. Vou corrigir o comando."), bom, dizer("Criei a pasta.")],
+        [Resultado("No such file or directory", ok=False), Resultado("(sem saída)")])
+    assert final == "Criei a pasta." and CORRIGIR in lidos[0] and lidos[1] == "(sem saída)"
+    assert pensou == [False, True, True, False]     # prometer corrigir não basta; depois que deu certo, responde direto
+
+
+async def test_recusa_nao_se_corrige_e_as_tentativas_acabam():
+    _, lidos, pensou = await _com_comandos([chamar("executar"), dizer("Não foi feito.")], [RECUSADO])
+    assert CORRIGIR not in lidos[0] and pensou == [False, False]
+    _, lidos, pensou = await _com_comandos([*[chamar("executar", n=n) for n in range(TENTATIVAS)], dizer("Não consegui.")],
+                                           [Resultado(f"erro {n}", ok=False) for n in range(TENTATIVAS)])
+    assert [CORRIGIR in t for t in lidos] == [True] * (TENTATIVAS - 1) + [False] and pensou[-1] is False
