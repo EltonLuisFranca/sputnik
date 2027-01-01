@@ -978,10 +978,19 @@ Rectangle {
                     onClicado: card.modelo.parar()
                 }
                 Rectangle {
+                    visible: card.modelo.ligado
                     width: 26; height: 26; radius: 13
                     color: card.modelo.mudo ? Qt.alpha(card.perigo, 0.3) : Qt.rgba(1, 1, 1, 0.12)
                     Microfone { anchors.centerIn: parent; cortado: card.modelo.mudo }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: card.modelo.alternarMudo() }
+                }
+                Rectangle {
+                    visible: card.modelo.ligado
+                    width: 26; height: 26; radius: 13
+                    color: areaDesligar.containsMouse ? Qt.alpha(card.perigo, 0.45) : Qt.rgba(1, 1, 1, 0.12)
+                    opacity: card.modelo.trocando === "desligando" ? 0.4 : 1
+                    Energia { anchors.centerIn: parent; width: 14; height: 14 }
+                    MouseArea { id: areaDesligar; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: card.modelo.alternarEnergia() }
                 }
             }
         }
@@ -1201,9 +1210,20 @@ Rectangle {
             Text {
                 anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
                 visible: campo.text === ""
-                text: !card.modelo.ligado ? "O Sputnik está desligado" : card.estado === "ouvindo" ? card.modelo.parcial || "Ouvindo…" : card.modelo.janela ? "Pode falar, estou ouvindo" : "Pergunte ou peça algo"
+                text: card.modelo.trocando === "desligando" ? "Desligando…" : card.modelo.trocando === "ligando" ? "Ligando…"
+                    : !card.modelo.ligado ? (card.modelo.trocando === "falhou" ? "Não ligou. Veja: sputnik logs" : "O Sputnik está desligado")
+                    : card.estado === "ouvindo" ? card.modelo.parcial || "Ouvindo…" : card.modelo.janela ? "Pode falar, estou ouvindo" : "Pergunte ou peça algo"
                 color: card.modelo.janela ? card.corOuvindo : card.apagado
                 font { family: card.fonte; pixelSize: 14 }
+            }
+            Botao {
+                anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter }
+                visible: !card.modelo.ligado
+                enabled: card.modelo.trocando !== "ligando" && card.modelo.trocando !== "desligando"
+                implicitHeight: 28
+                texto: "Ligar"
+                fundo: "#7447d6"
+                onClicado: card.modelo.alternarEnergia()
             }
             // Vazio: falar. Com texto: enviar.
             Rectangle {

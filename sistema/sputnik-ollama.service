@@ -24,4 +24,5 @@ LimitCORE=0
 NoNewPrivileges=yes
 
 [Install]
-WantedBy=graphical-session.target
+# Liga junto com o cérebro, e não sozinho com a sessão.
+WantedBy=sputnik-cerebro.service

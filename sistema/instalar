@@ -5,7 +5,7 @@ aqui=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 origem=$(dirname -- "$aqui")
 . "$aqui/comum.sh"
 
-ollama=perguntar sem_searxng=nao sem_modelos=nao
+ollama=perguntar sem_searxng=nao sem_modelos=nao com_sessao=
 for a in "$@"; do case "$a" in
     --simular) simular=sim ;;
     --sim) sim=sim ;;
@@ -14,10 +14,13 @@ for a in "$@"; do case "$a" in
     --sem-searxng) sem_searxng=sim ;;
     --sem-modelos) sem_modelos=sim ;;
     --ollama=proprio|--ollama=existente) ollama=${a#*=} ;;
+    --ligar-com-a-sessao=sim|--ligar-com-a-sessao=nao) com_sessao=${a#*=} ;;
     *) diz "Uso: $0 [--simular] [--sim] [--sem-root] [--sem-iniciar] [--sem-searxng] [--sem-modelos]"
-       diz "          [--ollama=proprio|existente]"
+       diz "          [--ollama=proprio|existente] [--ligar-com-a-sessao=sim|nao]"
        diz "  --simular  mostra tudo e não muda nada"
        diz "  --sim      não pergunta: usa a resposta padrão de cada pergunta"
+       diz "  --ligar-com-a-sessao=nao  ao entrar no computador só o card abre; o assistente espera você ligar."
+       diz "             Sem esta opção, fica como estava (na primeira vez, sim)"
        [ "$a" = --ajuda ] || [ "$a" = --help ] && exit 0; exit 2 ;;
 esac; done
 proteger_sessao
@@ -81,6 +84,13 @@ if command -v waybar >/dev/null && command -v cc >/dev/null && pkg-config --exis
 fi
 
 titulo "4. Serviços e comando"
+# Antes de copiar os serviços: depois disso, um que nunca existiu também aparece como "disabled".
+antes="" ligado=""
+if [ "$sem_iniciar" = nao ]; then
+    antes=$(systemctl --user is-enabled sputnik-cerebro.service 2>/dev/null || true)
+    ligado=$(systemctl --user is-active sputnik-cerebro.service 2>/dev/null || true)
+fi
+[ -n "$com_sessao" ] || { [ "$antes" = disabled ] && com_sessao=nao || com_sessao=sim; }
 for s in "${servicos[@]}"; do faz install -m 644 "$aqui/$s" "$unidades/$s"; done
 if [ -e "$comando" ] && [ ! -L "$comando" ]; then
     diz "   $comando já existe e não é meu: não vou substituir."
@@ -91,9 +101,10 @@ fi
 responde=nao
 curl -s -m 3 -o /dev/null http://127.0.0.1:11434/ && responde=sim
 ativa=$([ "$sem_iniciar" = nao ] && systemctl --user is-active sputnik-ollama.service 2>/dev/null || true)
+reserva=$([ "$sem_iniciar" = nao ] && systemctl --user is-enabled sputnik-ollama.service 2>/dev/null || true)
 if [ "$ollama" = perguntar ]; then
     ollama=existente
-    if [ "$ativa" = active ]; then
+    if [ "$ativa" = active ] || [ "$reserva" = enabled ]; then
         ollama=proprio
     elif ! command -v ollama >/dev/null; then
         diz "   Não achei o programa ollama: o Sputnik vai usar o que responder em 127.0.0.1:11434."
@@ -108,11 +119,17 @@ if [ "$ollama" = perguntar ]; then
 fi
 servico daemon-reload
 if [ "$ollama" = proprio ]; then
-    servico enable sputnik-ollama.service
+    servico reenable sputnik-ollama.service     # quem o chama mudou: troca o atalho antigo
 elif [ "$sem_iniciar" = nao ]; then
     servico disable sputnik-ollama.service
 fi
-servico enable sputnik-cerebro.service sputnik-card.service
+servico enable sputnik-card.service
+if [ "$com_sessao" = sim ]; then
+    servico enable sputnik-cerebro.service
+else
+    servico disable sputnik-cerebro.service
+    diz "   O assistente não liga sozinho: use o botão do card ou 'sputnik ligar'."
+fi
 
 titulo "5. Poder de administrador"
 lib="$raiz/usr/local/lib/sputnik" acoes="$raiz/usr/share/polkit-1/actions" etc="$raiz/etc/sputnik"
@@ -171,8 +188,11 @@ titulo "8. Ligar"
 if [ "$sem_iniciar" = sim ]; then
     diz "   Pulado."
 else
-    [ "$ollama" != proprio ] || servico restart sputnik-ollama.service || diz "   O Ollama não ligou."
-    servico restart sputnik-cerebro.service sputnik-card.service || diz "   Algo não ligou. Veja: sputnik logs"
+    if [ "$com_sessao" = sim ] || [ "$ligado" = active ]; then
+        [ "$ollama" != proprio ] || servico restart sputnik-ollama.service || diz "   O Ollama não ligou."
+        servico restart sputnik-cerebro.service || diz "   O cérebro não ligou. Veja: sputnik logs"
+    fi
+    servico restart sputnik-card.service || diz "   O card não ligou. Veja: sputnik logs"
 fi
 diz ""
 diz "Pronto.$([ "$simular" = sim ] && echo ' Foi só uma simulação: nada mudou.') Veja com: sputnik situacao"

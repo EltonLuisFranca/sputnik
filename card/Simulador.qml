@@ -70,6 +70,17 @@ Scope {
         }
     }
 
+    Connections {
+        target: s.modelo
+        function onEnergia(ligar) { trocar.ligar = ligar; trocar.restart(); }
+    }
+    Timer {
+        id: trocar
+        property bool ligar: false
+        interval: 1500
+        onTriggered: { s.ir("repouso"); s.modelo.ligado = ligar; s.modelo.trocando = ""; }
+    }
+
     Timer {
         interval: 32; repeat: true; running: s.onda
         onTriggered: {
@@ -115,6 +126,7 @@ Scope {
         target: "teste"
         function estado(nome: string): void { ciclo.stop(); s.ir(nome); }
         function ciclo(): void { if (ciclo.running) ciclo.stop(); else ciclo.start(); }
+        function energia(): void { s.modelo.alternarEnergia(); }
         function tarefas(n: int): void { s.tarefas(n); }
         function volume(de: int, para: int): void { s.mandar({ t: "volume", de: de, para: para, mudo: false }); }
         function relogio(nome: string, segundos: int): void {

@@ -182,4 +182,4 @@ def test_comando_falar_mudo_e_pedido(cerebro):
 def test_comando_sem_cerebro(tmp_path):
     r = subprocess.run([SISTEMA / "sputnik", "falar", "ligar"], capture_output=True, text=True,
                        env={"HOME": str(tmp_path), "PATH": "/usr/bin", "XDG_RUNTIME_DIR": str(tmp_path)})
-    assert r.returncode and "não está respondendo" in r.stderr
+    assert r.returncode and "sputnik ligar" in r.stderr

@@ -32,6 +32,7 @@ Scope {
     signal volumeMudou()
     property bool falando: false        // o assistente está falando
     property bool ligado: true          // há cérebro do outro lado
+    property string trocando: ""        // "ligando", "desligando" ou, se não deu certo, "falhou"
     property int rodando: 0             // tarefas em andamento
     // Há algo que o botão de parar interrompe.
     readonly property bool ocupado: ligado && (estado === "pensando" || rodando > 0 || falando || !respostaPronta)
@@ -40,6 +41,7 @@ Scope {
         "respondendo", "confirmar", "erro"]
 
     signal enviar(var msg)
+    signal energia(bool ligar)          // quem liga e desliga os serviços é o shell.qml
 
     ListModel { id: listaTarefas }
     ListModel { id: listaRelogios }
@@ -213,6 +215,13 @@ Scope {
             if (listaTarefas.get(i).situacao === "rodando")
                 n++;
         rodando = n;
+    }
+
+    function alternarEnergia() {
+        if (trocando === "ligando" || trocando === "desligando")
+            return;
+        trocando = ligado ? "desligando" : "ligando";
+        energia(trocando === "ligando");
     }
 
     function parar() { enviar({ t: "parar" }); }

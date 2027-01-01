@@ -17,7 +17,8 @@ Item {
     readonly property bool ouve: modelo.estado === "ouvindo"
     readonly property color cor: !modelo.ligado ? "#6a6a72" : modelo.estado === "erro" ? perigo : ouve || modelo.janela ? ouvindo
         : modelo.falando ? "#a06bff" : modelo.ocupado ? destaque : "white"
-    readonly property string dizer: !modelo.ligado ? "DESLIGADO" : modelo.estado === "confirmar" ? "CONFIRMAR"
+    readonly property string dizer: modelo.trocando === "ligando" ? "LIGANDO" : modelo.trocando === "desligando" ? "DESLIGANDO"
+        : !modelo.ligado ? "DESLIGADO" : modelo.estado === "confirmar" ? "CONFIRMAR"
         : ouve ? "OUVINDO" : modelo.falando ? "FALANDO" : modelo.estado === "pensando" ? "PENSANDO"
         : modelo.rodando > 0 ? "TRABALHANDO" : modelo.ocupado ? "RESPONDENDO" : modelo.janela ? "PODE FALAR"
         : modelo.mudo ? "MUDO" : "PRONTO"

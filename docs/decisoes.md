@@ -115,3 +115,9 @@ Ele também anima o ícone da música (`custom/media`) enquanto toca: três barr
 ## Pesquisa que alguém parou (29/12/2026)
 
 `docker stop` em todos os contêineres deixou o SearXNG desligado por horas: `unless-stopped` não religa o que foi parado à mão. Agora a primeira pesquisa que encontra a porta fechada liga o contêiner do Sputnik (só ele, e só no endereço padrão) e continua.
+
+## Ligar e desligar (01/01/2027)
+
+O usuário pediu um botão para deixar o Sputnik desligado, e que ele já comece assim quando o computador liga. Desligar para o cérebro (e com ele o microfone) e o Ollama próprio, que solta a placa de vídeo. O card continua: é ele que abre as outras páginas da barra, e é nele que se liga de novo. O botão fica ao lado do microfone; desligado, aparece "Ligar" no campo de texto. No terminal: `sputnik ligar` e `sputnik desligar`.
+
+Para não ligar com a sessão: `sistema/instalar --ligar-com-a-sessao=nao`. Uma reinstalação mantém a escolha e não liga o que estava desligado. O Ollama próprio passou a ser chamado pelo cérebro, e não mais pela sessão.

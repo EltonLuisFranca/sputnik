@@ -170,6 +170,38 @@ ShellRoot {
         }
     }
 
+    // ── ligar e desligar ──
+    // O card continua de pé: é ele que abre as outras páginas da barra, e é nele que se liga de novo.
+    Process {
+        id: energia
+        property bool ligar: false
+        command: [Quickshell.shellPath("../sistema/sputnik"), ligar ? "ligar" : "desligar"]
+        onExited: codigo => {
+            if (codigo !== 0)
+                dados.trocando = "falhou";
+            else if (!ligar)
+                dados.trocando = "";
+        }
+    }
+    Timer {     // o serviço subiu, mas o cérebro não respondeu
+        interval: 30000
+        running: dados.trocando === "ligando"
+        onTriggered: dados.trocando = "falhou"
+    }
+    Connections {
+        target: dados
+        function onLigadoChanged() {
+            if (dados.ligado && dados.trocando !== "desligando")
+                dados.trocando = "";
+        }
+        function onEnergia(ligar) {
+            if (raiz.teste)
+                return;
+            energia.ligar = ligar;
+            energia.running = true;
+        }
+    }
+
     LazyLoader {
         active: raiz.teste
         component: Simulador { modelo: dados; onOlhar: (x, y) => { mouse.congelado = true; mouse.x = x; mouse.y = y; } }
@@ -202,6 +234,7 @@ ShellRoot {
         }
         function alternar(): void { card.aberto = !card.aberto; }
         function mudo(): void { dados.alternarMudo(); }
+        function energia(): void { dados.alternarEnergia(); }
         function monitor(): void { raiz.proximoMonitor(); }
         function fundo(nome: string): void {
             if (["grade", "malha"].indexOf(nome) < 0)

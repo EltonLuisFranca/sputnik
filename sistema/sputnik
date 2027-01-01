@@ -19,6 +19,7 @@ USO = """Uso: sputnik <comando>
   parar                  para tudo: tarefas, fala, confirmações e microfone
   monitor                manda o card para o próximo monitor
   logs [root]            acompanha os registros (root: só os comandos de administrador)
+  ligar | desligar       liga ou desliga o assistente (microfone, cérebro e modelo); o card e a barra continuam
   reiniciar              reinicia o card e o cérebro
   modo-root [senha|clique|livre]
   apagar-historico       apaga as conversas guardadas"""
@@ -219,6 +220,17 @@ def logs(args):
     os.execvp("journalctl", ["journalctl", *filtro, "-n", "100", "-f"])
 
 
+def ligar(_):
+    subprocess.run(["systemctl", "--user", "reset-failed", *SERVICOS], check=False, stderr=subprocess.DEVNULL)
+    # O Ollama próprio, se foi escolhido na instalação, vem junto com o cérebro.
+    sys.exit(subprocess.run(["systemctl", "--user", "start", *SERVICOS[:2]], check=False).returncode)
+
+
+def desligar(_):
+    # O card fica: ele abre as outras páginas da barra, e é nele que se liga de novo.
+    sys.exit(subprocess.run(["systemctl", "--user", "stop", SERVICOS[0], SERVICOS[2]], check=False).returncode)
+
+
 def reiniciar(_):
     subprocess.run(["systemctl", "--user", "reset-failed", *SERVICOS[:2]], check=False, stderr=subprocess.DEVNULL)
     sys.exit(subprocess.run(["systemctl", "--user", "restart", *SERVICOS[:2]], check=False).returncode)
@@ -258,7 +270,7 @@ def apagar_historico(_):
 
 
 COMANDOS = {"situacao": situacao, "texto": texto, "falar": falar, "mudo": mudo, "parar": parar, "monitor": monitor,
-            "logs": logs, "reiniciar": reiniciar, "modo-root": trocar_modo, "apagar-historico": apagar_historico}
+            "logs": logs, "ligar": ligar, "desligar": desligar, "reiniciar": reiniciar, "modo-root": trocar_modo, "apagar-historico": apagar_historico}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMANDOS:
@@ -267,6 +279,6 @@ if __name__ == "__main__":
     try:
         COMANDOS[sys.argv[1]](sys.argv[2:])
     except SemCerebro:
-        sys.exit("O cérebro não está respondendo. Tente: sputnik reiniciar")
+        sys.exit("O Sputnik está desligado ou não responde. Tente: sputnik ligar (ou sputnik reiniciar)")
     except (KeyboardInterrupt, EOFError):
         sys.exit("\nNada mudou.")

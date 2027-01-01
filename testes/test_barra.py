@@ -121,3 +121,16 @@ def test_chama_o_card(tmp_path, args, chamada):
     falso.chmod(0o755)
     r = subprocess.run([str(ARQUIVO), *args], capture_output=True, text=True, env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
     assert r.returncode == 0 and r.stdout.strip().endswith("ipc call sputnik " + chamada)
+
+
+def test_ligar_e_desligar_nao_mexem_no_card_alem_de_abrir(tmp_path):
+    """O card abre as outras páginas da barra: desligar o assistente não pode levá-lo junto."""
+    falso = tmp_path / "systemctl"
+    falso.write_text('#!/bin/sh\necho "$@" >> %s/chamadas\n' % tmp_path)
+    falso.chmod(0o755)
+    for comando in ("desligar", "ligar"):
+        r = subprocess.run([ARQUIVO.parent / "sputnik", comando], env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
+        assert r.returncode == 0
+    parar, _, iniciar = (tmp_path / "chamadas").read_text().splitlines()
+    assert parar == "--user stop sputnik-cerebro.service sputnik-ollama.service"
+    assert iniciar == "--user start sputnik-cerebro.service sputnik-card.service"

@@ -130,7 +130,8 @@ class Barra:
                 if quadro % 47 == 0:
                     texto, classe = PISCADA, [s, "piscando"]
         dica = "\n".join([DICAS[s], *(f"• {t}" for t in self.tarefas.values()),
-                          "", "Clique: abrir ou fechar", "Botão do meio: ligar ou desligar o microfone"])
+                          "", *(["Clique: abrir ou fechar", "Botão do meio: ligar ou desligar o microfone"] if self.ligado
+                                else ["Clique: abrir, para ligar"])])
         return {"text": texto, "class": classe, "tooltip": html.escape(dica)}
 
     def botao(self, _agora):
